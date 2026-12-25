@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  GraduationCap,
   Search,
   Settings as SettingsIcon,
   Sparkles,
@@ -13,9 +14,10 @@ import {
 } from '../../src/domain/types';
 import { defaultKnowledgeStore } from '../../src/storage/indexeddb-knowledge-store';
 import { EntryDetail } from './EntryDetail';
+import { FlashcardReviewView } from './FlashcardReviewView';
 import { SettingsView } from './SettingsView';
 
-type ActiveTab = 'kb' | 'settings';
+type ActiveTab = 'kb' | 'review' | 'settings';
 
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('kb');
@@ -145,6 +147,18 @@ export function Dashboard() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('review')}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+              activeTab === 'review'
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            {isZh ? '複習' : 'Review'}
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('settings')}
             className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
               activeTab === 'settings'
@@ -268,6 +282,8 @@ export function Dashboard() {
       <main className="flex-1 overflow-y-auto bg-slate-50">
         {activeTab === 'settings' ? (
           <SettingsView settings={settings} onSave={handleSaveSettings} />
+        ) : activeTab === 'review' ? (
+          <FlashcardReviewView entries={entries} isZh={isZh} />
         ) : selectedEntry ? (
           <EntryDetail
             entry={selectedEntry}
@@ -275,6 +291,7 @@ export function Dashboard() {
             outputLanguage={settings.outputLanguage}
             onNavigateLink={handleNavigateLink}
             onDelete={handleDeleteEntry}
+            onEntryUpdated={refreshEntries}
           />
         ) : (
           <div className="h-full flex flex-col items-center justify-center text-center px-8">

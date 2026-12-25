@@ -16,6 +16,7 @@ import {
   type OutputLanguage,
   type VerificationStatus,
 } from '../../src/domain/types';
+import { StudySection } from './StudySection';
 
 function VerificationBadge({
   status,
@@ -54,6 +55,7 @@ interface EntryDetailProps {
   outputLanguage: OutputLanguage;
   onNavigateLink: (title: string) => void;
   onDelete: (id: string) => void;
+  onEntryUpdated?: () => void | Promise<void>;
 }
 
 export function EntryDetail({
@@ -62,6 +64,7 @@ export function EntryDetail({
   outputLanguage,
   onNavigateLink,
   onDelete,
+  onEntryUpdated,
 }: EntryDetailProps) {
   const isZh = outputLanguage === 'zh-TW';
 
@@ -260,6 +263,13 @@ export function EntryDetail({
           </div>
         )}
       </section>
+
+      {/* Study Guide, Quizzes & Socratic Session */}
+      <StudySection
+        entry={entry}
+        outputLanguage={outputLanguage}
+        onEntryUpdated={onEntryUpdated}
+      />
 
       {/* Collapsible Raw Provider Responses */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-2">
