@@ -2,14 +2,9 @@ import {
   PROVIDER_LABELS,
   type Entry,
   type VerificationClaim,
-  type VerificationStatus,
 } from '../domain/types';
-
-export const VERIFICATION_BADGES: Record<VerificationStatus, string> = {
-  verified: '✓ 已查證',
-  disputed: '⚠ 有爭議或不符',
-  unverified: '? 查無來源',
-};
+import { verificationBadge } from '../domain/verification';
+import { slugifyTitle } from '../storage/knowledge-store';
 
 function yamlQuote(value: string): string {
   return JSON.stringify(value);
@@ -38,7 +33,7 @@ function serializeSources(claim: VerificationClaim): string {
 }
 
 function serializeClaim(claim: VerificationClaim): string {
-  const badge = VERIFICATION_BADGES[claim.status] ?? VERIFICATION_BADGES.unverified;
+  const badge = verificationBadge(claim.status);
   const providerLabel = claim.providerId
     ? PROVIDER_LABELS[claim.providerId] ?? claim.providerId
     : undefined;
@@ -52,13 +47,7 @@ function serializeClaim(claim: VerificationClaim): string {
  * when present and strips characters that are unsafe in cross-platform file names.
  */
 export function markdownFileNameForEntry(entry: Entry): string {
-  const raw = (entry.slug || entry.title).trim().toLowerCase();
-  const safe = raw
-    .replace(/[\\/:*?"<>|]+/g, '-')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return `${safe || 'untitled-entry'}.md`;
+  return `${slugifyTitle(entry.slug || entry.title)}.md`;
 }
 
 /**
@@ -112,10 +101,34 @@ export function serializeEntryToMarkdown(entry: Entry): string {
     lines.push('## Differences', '', entry.differences, '');
   }
 
+  if (entry.grounding) {
+    lines.push(
+      '## Wikipedia Baseline',
+      '',
+      `- [${entry.grounding.title}](${entry.grounding.url}) (${entry.grounding.language})`,
+      '',
+      entry.grounding.summary,
+      '',
+    );
+  }
+
   if (entry.contradictions.length > 0) {
     lines.push('## Contradictions', '');
+    const verifiedByText = new Map(
+      (entry.contradictionVerifications ?? []).map((item) => [
+        item.claim.trim().toLowerCase(),
+        item,
+      ]),
+    );
     for (const contradiction of entry.contradictions) {
-      lines.push(`- ${VERIFICATION_BADGES.disputed} — ${contradiction}`);
+      const verification = verifiedByText.get(contradiction.trim().toLowerCase());
+      const claim: VerificationClaim = verification ?? {
+        id: `contradiction-${contradiction}`,
+        claim: contradiction,
+        status: 'disputed',
+        sources: [],
+      };
+      lines.push(serializeClaim({ ...claim, claim: contradiction }));
     }
     lines.push('');
   }

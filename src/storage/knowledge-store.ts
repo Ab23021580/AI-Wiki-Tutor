@@ -20,6 +20,8 @@ export interface KnowledgeStore {
   getEntryByExactTitle(title: string): Promise<Entry | undefined>;
   upsertEntry(entry: Entry): Promise<UpsertEntryResult>;
   deleteEntry(id: string): Promise<void>;
+  /** Deletes the Entry together with its snapshots, flashcards, quiz attempts, and Socratic sessions. */
+  deleteEntryCascade(id: string): Promise<void>;
 
   // Entry snapshots
   listSnapshots(entryId?: string): Promise<EntrySnapshot[]>;
@@ -34,10 +36,12 @@ export interface KnowledgeStore {
   saveFlashcard(card: Flashcard): Promise<void>;
   listFlashcards(entryId?: string): Promise<Flashcard[]>;
   deleteFlashcard(id: string): Promise<void>;
+  deleteFlashcardsForEntry(entryId: string): Promise<void>;
 
   // Quiz attempts
   saveQuizAttempt(attempt: QuizAttempt): Promise<void>;
   listQuizAttempts(entryId?: string): Promise<QuizAttempt[]>;
+  deleteQuizAttemptsForEntry(entryId: string): Promise<void>;
 
   // Socratic sessions
   saveSocraticSession(session: SocraticSession): Promise<void>;

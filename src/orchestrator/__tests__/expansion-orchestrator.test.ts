@@ -76,6 +76,8 @@ function makeProvider(
     id,
     label: id.toUpperCase(),
     matchUrl: `https://${id}.example.com`,
+    isReady: vi.fn(async () => true),
+    startNewChat: vi.fn(async () => {}),
     sendPromptAndCollectResponse: vi.fn(handler),
   };
 }
@@ -202,6 +204,7 @@ describe('ExpansionOrchestrator', () => {
       id: 'google_ai_mode',
       label: 'Google AI Mode',
       matchUrl: 'https://www.google.com/search?udm=50',
+      isReady: vi.fn(async () => true),
       sendPromptAndCollectResponse: vi.fn(async (prompt: string): Promise<PromptResult> => {
         events.push('google:verify');
         if (prompt.includes('超光速')) {
@@ -281,6 +284,14 @@ describe('ExpansionOrchestrator', () => {
     expect(result.entry.claims[0]?.status).toBe('verified');
     expect(result.entry.claims[0]?.sources.length).toBeGreaterThanOrEqual(1);
     expect(result.entry.claims[1]?.status).toBe('disputed');
+    expect(result.entry.contradictionVerifications).toHaveLength(1);
+    expect(result.entry.contradictionVerifications?.[0]?.status).toBe('disputed');
+    expect(
+      result.entry.contradictionVerifications?.[0]?.sources.some(
+        (s) => s.source === 'google_ai_mode',
+      ),
+    ).toBe(true);
+    expect(result.entry.grounding?.title).toBe('量子糾纏');
     expect(result.entry.studyGuide?.quizzes).toHaveLength(1);
     expect(result.flashcards).toHaveLength(2);
 
@@ -333,6 +344,7 @@ describe('ExpansionOrchestrator', () => {
       id: 'google_ai_mode',
       label: 'Google AI Mode',
       matchUrl: 'https://www.google.com/search?udm=50',
+      isReady: vi.fn(async () => true),
       sendPromptAndCollectResponse: vi.fn(async (): Promise<PromptResult> => ({
         ok: false,
         error: {
@@ -366,6 +378,10 @@ describe('ExpansionOrchestrator', () => {
     expect(result.entry.errorLogs.some((e) => e.target === 'deepseek' && e.reason.includes('Timed out'))).toBe(true);
     expect(result.entry.errorLogs.some((e) => e.target === 'qwen' && e.reason === 'Not logged in')).toBe(true);
     expect(result.entry.errorLogs.some((e) => e.target === 'google_ai_mode' && e.reason === 'CAPTCHA detected')).toBe(true);
+    // Google failure is logged once per run, not repeated per claim.
+    expect(
+      result.entry.errorLogs.filter((e) => e.target === 'google_ai_mode'),
+    ).toHaveLength(1);
     expect(result.run.status).toBe('completed');
   });
 
@@ -428,6 +444,8 @@ describe('ExpansionOrchestrator', () => {
 
     expect(result.entry.rawResponses).toHaveLength(0);
     expect(result.entry.summary).toContain('量子糾纏是兩個以上粒子');
+    expect(result.entry.grounding?.url).toContain('wikipedia.org');
+    expect(result.entry.studyGuide?.formalConcept).toContain('量子糾纏是兩個以上粒子');
     expect(result.entry.errorLogs.length).toBeGreaterThanOrEqual(5);
     const saved = await store.getEntryById(result.entry.id);
     expect(saved).toBeDefined();
@@ -512,6 +530,27 @@ describe('ExpansionOrchestrator', () => {
       latestRunId: 'run-old-qe',
     });
 
+    // Seed stale learning progress from the previous version of the Entry.
+    await store.saveFlashcard({
+      id: 'fc-old',
+      entryId: 'entry-old-qe',
+      front: 'Old card',
+      back: 'Old answer',
+      dueAt: 0,
+      intervalDays: 1,
+      easeFactor: 2.5,
+      reps: 1,
+      lapses: 0,
+    });
+    await store.saveQuizAttempt({
+      id: 'qa-old',
+      entryId: 'entry-old-qe',
+      quizId: 'quiz-old',
+      selectedIndex: 0,
+      isCorrect: true,
+      attemptedAt: 1,
+    });
+
     const orchestrator = new ExpansionOrchestrator({
       knowledgeStore: store,
       wikipediaClient: makeFakeWikipedia(),
@@ -536,6 +575,123 @@ describe('ExpansionOrchestrator', () => {
     expect(result.entry.summary).toContain('[[量子力學]]');
     // Must not self-link
     expect(result.entry.links).not.toContain('量子糾纏');
+
+    // Old flashcards and quiz attempts are cleared on title replacement.
+    const cards = await store.listFlashcards(result.entry.id);
+    expect(cards.some((c) => c.id === 'fc-old')).toBe(false);
+    expect(cards).toHaveLength(2);
+    expect(await store.listQuizAttempts(result.entry.id)).toEqual([]);
+  });
+
+  it('falls back to another enabled Lead Provider for Verification claim extraction', async () => {
+    const providers = makeAllProviders();
+    providers.gemini = makeProvider('gemini', async () => ({
+      ok: false,
+      error: { target: 'gemini', reason: 'Rate limited', timestamp: 1 },
+    }));
+    providers.claude = makeProvider('claude', async (prompt: string) => {
+      if (prompt.includes('Extract the checkable factual claims')) {
+        return {
+          ok: true,
+          text: JSON.stringify({
+            claims: [
+              { claim: '2022 年諾貝爾物理獎表彰貝爾實驗', providerId: 'claude' },
+            ],
+            contradictions: ['Claude 補充的矛盾說法'],
+          }),
+        };
+      }
+      return defaultProviderHandler('claude')(prompt);
+    });
+
+    const orchestrator = new ExpansionOrchestrator({
+      knowledgeStore: store,
+      wikipediaClient: makeFakeWikipedia(),
+      providers,
+    });
+
+    const result = await orchestrator.run({
+      seedInput: '量子糾纏',
+      useDecomposition: false,
+      outputLanguage: 'zh-TW',
+    });
+
+    expect(result.activeLead).toBe('claude');
+    expect(
+      result.entry.claims.some((c) =>
+        c.claim.includes('2022 年諾貝爾物理獎表彰貝爾實驗'),
+      ),
+    ).toBe(true);
+    expect(result.entry.contradictions).toContain('Claude 補充的矛盾說法');
+  });
+
+  it('does not mark a claim verified from a Wikipedia hit when Google says unverified', async () => {
+    const providers = makeAllProviders();
+    const wiki = makeFakeWikipedia({
+      verifyClaim: vi.fn(async (): Promise<WikipediaLookupResult> => ({
+        ok: true,
+        article: makeWikiArticle({
+          title: '貝爾不等式',
+          summary: '貝爾不等式實驗證實非局域性，量子糾纏不可用於超光速傳訊。',
+        }),
+      })),
+    });
+    const googleAiMode: FactCheckAdapter = {
+      id: 'google_ai_mode',
+      label: 'Google AI Mode',
+      matchUrl: 'https://www.google.com/search*',
+      isReady: vi.fn(async () => true),
+      sendPromptAndCollectResponse: vi.fn(async (): Promise<PromptResult> => ({
+        ok: true,
+        text: JSON.stringify({
+          status: 'unverified',
+          note: 'No reliable source confirms this exact wording.',
+          sources: [],
+        }),
+      })),
+    };
+    const orchestrator = new ExpansionOrchestrator({
+      knowledgeStore: store,
+      wikipediaClient: wiki,
+      providers,
+      googleAiModeAdapter: googleAiMode,
+    });
+
+    const result = await orchestrator.run({
+      seedInput: '量子糾纏',
+      useDecomposition: false,
+      outputLanguage: 'zh-TW',
+    });
+
+    expect(result.entry.claims.length).toBeGreaterThan(0);
+    expect(result.entry.claims.every((c) => c.status === 'unverified')).toBe(true);
+    // Wikipedia source is still attached as context when relevant.
+    expect(
+      result.entry.claims.some((c) => c.sources.some((s) => s.source === 'wikipedia')),
+    ).toBe(true);
+  });
+
+  it('never uses disabled providers as Lead Providers', async () => {
+    const providers = makeAllProviders();
+    await store.saveSettings({
+      enabledProviders: ['claude'],
+      leadPriority: ['gemini', 'claude'],
+    });
+    const orchestrator = new ExpansionOrchestrator({
+      knowledgeStore: store,
+      wikipediaClient: makeFakeWikipedia(),
+      providers,
+    });
+
+    const result = await orchestrator.run({
+      seedInput: '量子糾纏',
+      useDecomposition: true,
+      outputLanguage: 'zh-TW',
+    });
+
+    expect(result.activeLead).toBe('claude');
+    expect(providers.gemini.sendPromptAndCollectResponse).not.toHaveBeenCalled();
+    expect(result.entry.rawResponses.map((r) => r.providerId)).toEqual(['claude']);
   });
 });
 

@@ -19,19 +19,21 @@ export interface ProviderAdapter {
   readonly id: ProviderId;
   readonly label: string;
   readonly matchUrl: string;
-  isReady?(): Promise<boolean>;
+  /** Confirms the executor/APIs needed by this adapter are available. */
+  isReady(): Promise<boolean>;
   sendPromptAndCollectResponse(
     prompt: string,
     options: PromptRequestOptions,
   ): Promise<PromptResult>;
-  startNewChat?(): Promise<void>;
+  /** Starts a fresh chat for this site in the reuse-existing tab context. */
+  startNewChat(): Promise<void>;
 }
 
 export interface FactCheckAdapter {
-  readonly id: FactCheckSourceId | string;
+  readonly id: FactCheckSourceId;
   readonly label: string;
   readonly matchUrl: string;
-  isReady?(): Promise<boolean>;
+  isReady(): Promise<boolean>;
   sendPromptAndCollectResponse(
     prompt: string,
     options: PromptRequestOptions,

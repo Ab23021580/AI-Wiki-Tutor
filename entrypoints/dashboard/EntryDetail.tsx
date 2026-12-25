@@ -11,41 +11,56 @@ import {
 } from 'lucide-react';
 import {
   PROVIDER_LABELS,
+  type ClaimSource,
   type Entry,
   type EntrySnapshot,
   type OutputLanguage,
+  type VerificationClaim,
   type VerificationStatus,
 } from '../../src/domain/types';
+import { verificationBadge } from '../../src/domain/verification';
 import { StudySection } from './StudySection';
 
-function VerificationBadge({
-  status,
-  isZh,
-}: {
-  status: VerificationStatus;
-  isZh: boolean;
-}) {
-  if (status === 'verified') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-xs font-medium text-emerald-700">
-        <CheckCircle2 className="h-3 w-3" />
-        {isZh ? '✓ 已查證' : '✓ Verified'}
-      </span>
-    );
-  }
-  if (status === 'disputed') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-medium text-amber-800">
-        <AlertTriangle className="h-3 w-3" />
-        {isZh ? '⚠ 有爭議或不符' : '⚠ Disputed'}
-      </span>
-    );
-  }
+function VerificationBadge({ status }: { status: VerificationStatus }) {
+  const className =
+    status === 'verified'
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+      : status === 'disputed'
+        ? 'bg-amber-50 border-amber-200 text-amber-800'
+        : 'bg-slate-100 border-slate-200 text-slate-600';
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">
-      <HelpCircle className="h-3 w-3" />
-      {isZh ? '? 查無來源' : '? Unverified'}
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${className}`}
+    >
+      {status === 'verified' ? (
+        <CheckCircle2 className="h-3 w-3" />
+      ) : status === 'disputed' ? (
+        <AlertTriangle className="h-3 w-3" />
+      ) : (
+        <HelpCircle className="h-3 w-3" />
+      )}
+      {verificationBadge(status)}
     </span>
+  );
+}
+
+function SourceLinks({ sources }: { sources: ClaimSource[] }) {
+  if (sources.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {sources.map((src, i) => (
+        <a
+          key={`${src.url}-${i}`}
+          href={src.url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex max-w-full items-center gap-1 rounded-md border border-indigo-100 bg-indigo-50/60 px-2 py-0.5 text-[11px] text-indigo-700 hover:bg-indigo-100 hover:underline"
+        >
+          <ExternalLink className="h-3 w-3 shrink-0" />
+          <span className="truncate">{src.title || src.source}</span>
+        </a>
+      ))}
+    </div>
   );
 }
 
@@ -116,6 +131,24 @@ export function EntryDetail({
         <p className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
           {entry.summary || (isZh ? '尚無摘要內容。' : 'No summary yet.')}
         </p>
+        {entry.grounding && (
+          <div className="mt-3 rounded-lg border border-sky-100 bg-sky-50/60 px-3 py-2.5 text-[11px] text-sky-900">
+            <span className="font-semibold">
+              {isZh ? 'Wikipedia 基準：' : 'Wikipedia baseline: '}
+            </span>
+            <a
+              href={entry.grounding.url}
+              target="_blank"
+              rel="noreferrer"
+              className="underline decoration-sky-300 hover:decoration-sky-600"
+            >
+              {entry.grounding.title} ({entry.grounding.language})
+            </a>
+            <p className="mt-1 leading-relaxed text-sky-800/80 line-clamp-3">
+              {entry.grounding.summary}
+            </p>
+          </div>
+        )}
       </section>
 
       {/* Sections */}
@@ -199,13 +232,35 @@ export function EntryDetail({
               {isZh ? '未發現矛盾。' : 'No contradictions recorded.'}
             </p>
           ) : (
-            <ul className="space-y-2 text-xs text-slate-700">
-              {entry.contradictions.map((c, i) => (
-                <li key={i} className="flex flex-wrap items-start gap-2">
-                  <VerificationBadge status="disputed" isZh={isZh} />
-                  <span className="flex-1 leading-relaxed">{c}</span>
-                </li>
-              ))}
+            <ul className="space-y-2.5 text-xs text-slate-700">
+              {entry.contradictions.map((c, i) => {
+                const verification = (
+                  entry.contradictionVerifications ?? []
+                ).find(
+                  (item) =>
+                    item.claim.trim().toLowerCase() === c.trim().toLowerCase(),
+                );
+                const status: VerificationStatus = verification?.status ?? 'disputed';
+                return (
+                  <li
+                    key={`${c}-${i}`}
+                    className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col gap-2"
+                  >
+                    <div className="flex flex-wrap items-start gap-2">
+                      <VerificationBadge status={status} />
+                      <span className="flex-1 leading-relaxed font-medium text-slate-800">
+                        {c}
+                      </span>
+                    </div>
+                    {verification?.note && (
+                      <p className="text-[11px] leading-relaxed text-slate-500">
+                        {verification.note}
+                      </p>
+                    )}
+                    {verification && <SourceLinks sources={verification.sources} />}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -217,21 +272,21 @@ export function EntryDetail({
           <h2 className="text-sm font-semibold text-slate-900">
             {isZh ? '查證結果 (Verification Claims)' : 'Verification Claims'}
           </h2>
-          <div className="flex items-center gap-1.5">
-            <VerificationBadge status="verified" isZh={isZh} />
-            <VerificationBadge status="disputed" isZh={isZh} />
-            <VerificationBadge status="unverified" isZh={isZh} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <VerificationBadge status="verified" />
+            <VerificationBadge status="disputed" />
+            <VerificationBadge status="unverified" />
           </div>
         </div>
         {entry.claims.length === 0 ? (
           <p className="text-xs text-slate-400">
             {isZh
-              ? '尚無查證主張（Ticket 03 / 05 執行雙階段查證後將顯示於此）。'
-              : 'No verification claims yet (populated once two-stage Verification runs).'}
+              ? '本次執行未產生可查證的具體主張。'
+              : 'No checkable claims were produced in this run.'}
           </p>
         ) : (
           <div className="flex flex-col gap-2.5">
-            {entry.claims.map((claim) => (
+            {entry.claims.map((claim: VerificationClaim) => (
               <div
                 key={claim.id}
                 className="rounded-lg border border-slate-200 p-3 flex flex-col gap-2"
@@ -248,27 +303,12 @@ export function EntryDetail({
                       </span>
                     )}
                   </div>
-                  <VerificationBadge status={claim.status} isZh={isZh} />
+                  <VerificationBadge status={claim.status} />
                 </div>
                 {claim.note && (
                   <p className="text-[11px] text-slate-500">{claim.note}</p>
                 )}
-                {claim.sources.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {claim.sources.map((src, i) => (
-                      <a
-                        key={`${src.url}-${i}`}
-                        href={src.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:underline"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        {src.title || src.source}
-                      </a>
-                    ))}
-                  </div>
-                )}
+                <SourceLinks sources={claim.sources} />
               </div>
             ))}
           </div>

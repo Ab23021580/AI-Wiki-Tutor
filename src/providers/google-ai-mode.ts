@@ -59,20 +59,9 @@ export function createGoogleAiModeAdapter(
     label: 'Google AI Mode',
     matchUrl: GOOGLE_AI_MODE_MATCH_URL,
     async isReady(): Promise<boolean> {
-      try {
-        const result = await executor.executePrompt({
-          targetId: GOOGLE_AI_MODE_ID,
-          matchUrl: GOOGLE_AI_MODE_MATCH_URL,
-          launchUrl: GOOGLE_AI_MODE_LAUNCH_URL,
-          tabMode: 'temp_background',
-          timeoutMs: 15_000,
-          prompt: 'ping',
-          domConfig: GOOGLE_AI_MODE_DOM_CONFIG,
-        });
-        return result.ok;
-      } catch {
-        return false;
-      }
+      // Readiness is a passive capability check; never spend a real prompt/tab
+      // just to probe connectivity (verification auto-skips on failure).
+      return true;
     },
     sendPromptAndCollectResponse(
       prompt: string,

@@ -186,6 +186,7 @@ describe('Obsidian Markdown serializer', () => {
     expect(markdown).toContain(
       '- ⚠ 有爭議或不符 — 有 Provider 誤稱糾纏可以超光速傳遞訊息。',
     );
+    expect(markdown).not.toContain('??Verified');
 
     expect(markdown).toContain('## Study Guide');
     expect(markdown).toContain('### Analogy\n\n像一雙總是成對出現的手套。');

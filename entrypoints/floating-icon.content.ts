@@ -101,6 +101,7 @@ export default defineContentScript({
 
     let mode: FloatingIconMode = DEFAULT_SETTINGS.floatingIconMode;
     let outputLanguage: OutputLanguage = DEFAULT_SETTINGS.outputLanguage;
+    let useDecomposition: boolean = DEFAULT_SETTINGS.useDecomposition;
     let selectedText = '';
     let state: FloatingIconState = { visible: false, placement: 'hidden' };
     let popoverOpen = false;
@@ -173,7 +174,7 @@ export default defineContentScript({
       status.textContent = '送出中…';
       const message: RuntimeMessage = {
         type: 'SUBMIT_SEED_INPUT',
-        payload: { seedInput, useDecomposition: true, outputLanguage },
+        payload: { seedInput, useDecomposition, outputLanguage },
       };
       try {
         const response = await browser.runtime.sendMessage(message);
@@ -232,6 +233,7 @@ export default defineContentScript({
           const settings = response.settings as Settings;
           mode = settings.floatingIconMode;
           outputLanguage = settings.outputLanguage;
+          useDecomposition = settings.useDecomposition;
           langSelect.value = outputLanguage;
           refresh();
         }

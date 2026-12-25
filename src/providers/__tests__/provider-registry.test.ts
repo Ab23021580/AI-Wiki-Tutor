@@ -9,7 +9,7 @@ import { CLAUDE_SITE } from '../claude';
 import { DEEPSEEK_SITE } from '../deepseek';
 import { GEMINI_SITE } from '../gemini';
 import { QWEN_SITE } from '../qwen';
-import { createGoogleAiModeFactCheckAdapter } from '../provider-registry';
+import { createGoogleAiModeAdapter } from '../google-ai-mode';
 import type { PromptResult } from '../provider-adapter';
 
 function createFakeExecutor(
@@ -91,11 +91,28 @@ describe('Provider registry', () => {
       launchUrl: GEMINI_SITE.launchUrl,
     });
 
-    expect(calls[0]?.domConfig.responseSelectors).not.toEqual(
-      calls[1]?.domConfig.responseSelectors,
-    );
-    expect(calls[0]?.domConfig.inputSelectors).not.toEqual(
-      calls[2]?.domConfig.inputSelectors,
+    expect(calls[0]?.matchUrl).not.toBe(calls[1]?.matchUrl);
+    expect(calls[1]?.matchUrl).not.toBe(calls[2]?.matchUrl);
+  });
+
+  it('exposes the uniform adapter contract and starts a fresh chat via the executor', async () => {
+    const calls: TabExecutionRequest[] = [];
+    const executor: PromptTabExecutor = {
+      executePrompt: vi.fn(async (req: TabExecutionRequest) => {
+        calls.push(req);
+        return { ok: true as const, text: 'answer' };
+      }),
+      startNewChat: vi.fn(async () => {}),
+    };
+    const registry = createProviderRegistry(executor);
+    await expect(registry.chatgpt!.isReady()).resolves.toBe(true);
+    await registry.claude!.startNewChat();
+    expect(executor.startNewChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetId: 'claude',
+        matchUrl: CLAUDE_SITE.matchUrl,
+        launchUrl: CLAUDE_SITE.launchUrl,
+      }),
     );
   });
 
@@ -156,10 +173,14 @@ describe('Provider registry', () => {
 
   it('Google AI Mode fact-check adapter always uses temp background tabs', async () => {
     const { executor, calls } = createFakeExecutor();
-    const adapter = createGoogleAiModeFactCheckAdapter(executor);
+    const adapter = createGoogleAiModeAdapter(executor);
 
     expect(adapter.id).toBe('google_ai_mode');
     expect(adapter.label).toBe('Google AI Mode');
+
+    // Readiness check must be passive: no real prompt/tab side effect.
+    await expect(adapter.isReady()).resolves.toBe(true);
+    expect(calls).toHaveLength(0);
 
     const res = await adapter.sendPromptAndCollectResponse('verify this claim', {
       timeoutMs: 8_000,

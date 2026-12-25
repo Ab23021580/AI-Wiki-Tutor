@@ -1,5 +1,6 @@
-import type { TabMode } from '../domain/types';
+import type { ErrorTarget, TabMode } from '../domain/types';
 import type { PromptResult } from './provider-adapter';
+import type { TabStartRequest } from './site-adapter';
 import {
   runDomPromptInPage,
   type DomAdapterConfig,
@@ -17,6 +18,7 @@ export interface BrowserTab {
 export interface BrowserTabsLike {
   create(createProperties: { url: string; active: boolean }): Promise<BrowserTab>;
   get(tabId: number): Promise<BrowserTab>;
+  update?(tabId: number, updateProperties: { url: string }): Promise<BrowserTab>;
   query(queryInfo: { url: string }): Promise<BrowserTab[]>;
   remove(tabId: number): Promise<void>;
 }
@@ -41,7 +43,7 @@ export interface TabManagerDeps {
 }
 
 export interface TabExecutionRequest {
-  targetId: string;
+  targetId: ErrorTarget;
   matchUrl: string;
   launchUrl: string;
   tabMode: TabMode;
@@ -161,12 +163,23 @@ export class TabManager {
     }
   }
 
+  async startNewChat(req: TabStartRequest): Promise<void> {
+    const matches = await this.tabs.query({ url: req.matchUrl });
+    const existing = matches.find((t) => typeof t.id === 'number');
+    if (!existing || typeof existing.id !== 'number' || !this.tabs.update) {
+      return;
+    }
+    await this.tabs.update(existing.id, { url: req.launchUrl });
+    await this.waitForTabComplete(existing.id, this.now() + 30_000, req.signal);
+  }
+
   async executePrompt(req: TabExecutionRequest): Promise<PromptResult> {
     const startTime = this.now();
     const timeoutMs = Math.max(100, req.timeoutMs);
     const deadline = startTime + timeoutMs;
     const isTemp = req.tabMode === 'temp_background';
     let createdTabId: number | undefined;
+    let navigatedToFreshChat = false;
 
     try {
       let targetTabId: number;
@@ -212,6 +225,25 @@ export class TabManager {
           };
         }
         targetTabId = existing.id;
+
+        // Navigate to the provider's fresh-chat route when the tabs API allows
+        // it; this is more reliable than clicking a site-specific new-chat button.
+        if (this.tabs.update) {
+          const remaining = Math.max(50, deadline - this.now());
+          const updated = await this.runWithTimeout(
+            this.tabs.update(targetTabId, { url: req.launchUrl }),
+            remaining,
+            req.signal,
+          );
+          if (updated.status !== 'complete') {
+            await this.runWithTimeout(
+              this.waitForTabComplete(targetTabId, deadline, req.signal),
+              Math.max(50, deadline - this.now()),
+              req.signal,
+            );
+          }
+          navigatedToFreshChat = true;
+        }
       }
 
       const remainingMs = Math.max(50, deadline - this.now());
@@ -219,7 +251,7 @@ export class TabManager {
         ...req.domConfig,
         prompt: req.prompt,
         timeoutMs: remainingMs,
-        startNewChat: !isTemp,
+        startNewChat: !isTemp && !navigatedToFreshChat,
       };
 
       const injectionResults = await this.runWithTimeout(

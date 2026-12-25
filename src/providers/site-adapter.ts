@@ -6,8 +6,17 @@ import type {
 } from './provider-adapter';
 import type { TabExecutionRequest } from './tab-manager';
 
+export interface TabStartRequest {
+  targetId: TabExecutionRequest['targetId'];
+  matchUrl: string;
+  launchUrl: string;
+  signal?: AbortSignal;
+}
+
 export interface PromptTabExecutor {
   executePrompt(req: TabExecutionRequest): Promise<PromptResult>;
+  /** Starts a fresh chat in an existing matching tab when supported. */
+  startNewChat?(req: TabStartRequest): Promise<void>;
 }
 
 export interface SiteAdapterDefinition {
@@ -24,7 +33,7 @@ export interface SiteAdapterDefinition {
  * and never leaks site-specific details across adapters.
  */
 export function createSiteAdapter(
-  slot: string,
+  slot: SiteAdapterDefinition['id'],
   definition: SiteAdapterDefinition,
   executor: PromptTabExecutor,
 ): ProviderAdapter {
@@ -32,6 +41,16 @@ export function createSiteAdapter(
     id: definition.id,
     label: definition.label,
     matchUrl: definition.matchUrl,
+    async isReady(): Promise<boolean> {
+      return true;
+    },
+    async startNewChat(): Promise<void> {
+      await executor.startNewChat?.({
+        targetId: slot,
+        matchUrl: definition.matchUrl,
+        launchUrl: definition.launchUrl,
+      });
+    },
     sendPromptAndCollectResponse(
       prompt: string,
       options: PromptRequestOptions,

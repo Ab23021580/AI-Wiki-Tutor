@@ -50,6 +50,8 @@ function makeProvider(
     id,
     label: id.toUpperCase(),
     matchUrl: `https://${id}.example.com`,
+    isReady: vi.fn(async () => true),
+    startNewChat: vi.fn(async () => {}),
     sendPromptAndCollectResponse: vi.fn(handler),
   };
 }
@@ -202,6 +204,7 @@ describe('SocraticService', () => {
 
     const reloadedEntry = await store.getEntryById(entry.id);
     expect(reloadedEntry?.sections.some((s) => s.content.includes('測量結果隨機'))).toBe(true);
+    expect(await store.listSnapshots(entry.id)).toEqual([]);
 
     await service.deleteSession(started.session.id);
     const remaining = await store.listSocraticSessions(entry.id);

@@ -12,6 +12,7 @@ import {
   DEFAULT_SETTINGS,
   type Entry,
   type EntrySnapshot,
+  type RuntimeMessage,
   type Settings,
 } from '../../src/domain/types';
 import { exportEntriesToMarkdown } from '../../src/export/markdown-export-service';
@@ -96,6 +97,50 @@ export function Dashboard() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    const reload = async () => {
+      try {
+        const [list, loadedSettings] = await Promise.all([
+          defaultKnowledgeStore.listEntries(),
+          defaultKnowledgeStore.getSettings(),
+        ]);
+        if (cancelled) return;
+        setEntries(list);
+        setSettings(loadedSettings);
+        setSelectedEntryId((prev) => {
+          if (prev && list.some((e) => e.id === prev)) {
+            defaultKnowledgeStore
+              .listSnapshots(prev)
+              .then((snaps) => {
+                if (!cancelled) setSnapshots(snaps);
+              })
+              .catch(() => {});
+            return prev;
+          }
+          return list[0]?.id ?? null;
+        });
+      } catch {
+        // Keep existing data if refresh fails.
+      }
+    };
+    const onMessage = (raw: unknown) => {
+      const message = raw as RuntimeMessage | undefined;
+      if (message && typeof message === 'object' && message.type === 'ENTRY_SAVED') {
+        void reload();
+      }
+      return false;
+    };
+    const onFocus = () => void reload();
+    browser.runtime.onMessage.addListener(onMessage);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      browser.runtime.onMessage.removeListener(onMessage);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!selectedEntryId) {
       setSnapshots([]);
       return;
@@ -104,7 +149,7 @@ export function Dashboard() {
       .listSnapshots(selectedEntryId)
       .then(setSnapshots)
       .catch(() => setSnapshots([]));
-  }, [selectedEntryId]);
+  }, [selectedEntryId, entries]);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -138,7 +183,13 @@ export function Dashboard() {
   }
 
   async function handleDeleteEntry(id: string) {
-    await defaultKnowledgeStore.deleteEntry(id);
+    const confirmed = window.confirm(
+      isZh
+        ? '確定要刪除此條目嗎？相關的歷史快照、閃卡、測驗紀錄與蘇格拉底對話也會一併刪除。'
+        : 'Delete this Entry? Its snapshots, flashcards, quiz attempts, and Socratic sessions will also be removed.',
+    );
+    if (!confirmed) return;
+    await defaultKnowledgeStore.deleteEntryCascade(id);
     await refreshEntries();
   }
 

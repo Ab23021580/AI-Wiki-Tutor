@@ -214,6 +214,42 @@ describe('TabManager', () => {
     expect(removedTabIds).toEqual([]);
   });
 
+  it('reuse_existing navigates the matching tab to the fresh-chat route when tabs.update is available', async () => {
+    const { manager, tabs, executedCalls } = createFakeDeps();
+    tabs.query.mockResolvedValueOnce([
+      {
+        id: 77,
+        url: 'https://chatgpt.com/c/old-chat',
+        status: 'complete',
+        active: false,
+      },
+    ]);
+    const update = vi.fn(async (tabId: number, props: { url: string }) => ({
+      id: tabId,
+      url: props.url,
+      status: 'complete',
+      active: false,
+    }));
+    (tabs as unknown as { update?: typeof update }).update = update;
+
+    const result = await manager.executePrompt({
+      targetId: 'chatgpt',
+      matchUrl: 'https://chatgpt.com/*',
+      launchUrl: 'https://chatgpt.com/',
+      tabMode: 'reuse_existing',
+      timeoutMs: 5_000,
+      prompt: 'Fresh chat prompt',
+      domConfig: sampleDomConfig,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(update).toHaveBeenCalledWith(77, { url: 'https://chatgpt.com/' });
+    expect(executedCalls[0]?.args[0]).toMatchObject({
+      prompt: 'Fresh chat prompt',
+      startNewChat: false,
+    });
+  });
+
   it('reuse_existing returns clean ErrorLogEntry when no matching open tab exists', async () => {
     const { manager, tabs, scripting } = createFakeDeps();
     tabs.query.mockResolvedValueOnce([]);

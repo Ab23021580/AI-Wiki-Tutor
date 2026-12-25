@@ -1,6 +1,7 @@
 import type {
   ClaimSource,
   EntrySection,
+  FactCheckSourceId,
   OutputLanguage,
   ProviderId,
   QuizItem,
@@ -124,6 +125,105 @@ export function buildSynthesisPrompt(
       2,
     ),
   ].join('\n');
+}
+
+export function buildClaimExtractionPrompt(
+  seedInput: string,
+  summary: string,
+  sections: readonly EntrySection[],
+  consensus: string,
+  differences: string,
+  rawResponses: readonly RawProviderResponse[],
+  outputLanguage: OutputLanguage,
+): string {
+  const sectionBlock = sections
+    .map((s) => `## ${s.heading}\n${s.content}`)
+    .join('\n\n');
+  const responseBlock = rawResponses
+    .map((r) => `--- Provider: ${r.providerId} ---\n${r.content}`)
+    .join('\n\n');
+  return [
+    `Extract the checkable factual claims, key numbers, dates, and contradictions from the draft entry and its collected provider responses.`,
+    languageInstruction(outputLanguage),
+    `Topic: ${seedInput}`,
+    `Summary: ${summary}`,
+    sectionBlock,
+    consensus ? `Consensus: ${consensus}` : '',
+    differences ? `Differences: ${differences}` : '',
+    `Collected provider responses:\n${responseBlock}`,
+    `Include conflicting statements in both "claims" and "contradictions", and set providerId only when the claim is attributable to one provider.`,
+    `Return ONLY valid JSON in this exact shape:`,
+    JSON.stringify(
+      {
+        claims: [
+          {
+            claim: 'Specific checkable factual claim, date, number, or contradiction.',
+            providerId: 'gemini',
+          },
+        ],
+        contradictions: ['Any conflicting claim across providers.'],
+      },
+      null,
+      2,
+    ),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export interface ParsedClaimExtraction {
+  claims: VerificationClaim[];
+  contradictions: string[];
+}
+
+export function parseClaimExtractionResponse(
+  text: string,
+  makeId: (prefix: string) => string,
+): ParsedClaimExtraction {
+  const parsed = extractJsonFromText(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { claims: [], contradictions: [] };
+  }
+  const obj = parsed as Record<string, unknown>;
+  const rawClaims = Array.isArray(obj.claims)
+    ? obj.claims
+    : Array.isArray(obj)
+      ? obj
+      : [];
+  const claims: VerificationClaim[] = rawClaims
+    .map((item): VerificationClaim | null => {
+      if (typeof item === 'string' && item.trim()) {
+        return {
+          id: makeId('claim'),
+          claim: item.trim(),
+          status: 'unverified',
+          sources: [],
+        };
+      }
+      if (item && typeof item === 'object') {
+        const c = item as Record<string, unknown>;
+        const claimText =
+          typeof c.claim === 'string'
+            ? c.claim.trim()
+            : typeof c.text === 'string'
+              ? c.text.trim()
+              : '';
+        if (!claimText) return null;
+        return {
+          id: makeId('claim'),
+          claim: claimText,
+          status: 'unverified',
+          sources: [],
+          ...(isProviderId(c.providerId) ? { providerId: c.providerId } : {}),
+        };
+      }
+      return null;
+    })
+    .filter((item): item is VerificationClaim => item !== null);
+  return {
+    claims,
+    contradictions: asStringArray(obj.contradictions),
+  };
 }
 
 export function buildVerificationPrompt(
@@ -386,7 +486,7 @@ function normalizeStatus(value: unknown): VerificationStatus {
 
 export function parseVerificationResponse(
   text: string,
-  sourceId: string,
+  sourceId: FactCheckSourceId,
 ): ParsedVerificationVerdict {
   const parsed = extractJsonFromText(text);
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

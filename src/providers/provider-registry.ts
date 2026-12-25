@@ -3,10 +3,7 @@ import { createChatGptAdapter } from './chatgpt';
 import { createClaudeAdapter } from './claude';
 import { createDeepSeekAdapter } from './deepseek';
 import { createGeminiAdapter } from './gemini';
-import {
-  createGoogleAiModeAdapter,
-} from './google-ai-mode';
-import type { FactCheckAdapter, ProviderAdapter } from './provider-adapter';
+import type { ProviderAdapter } from './provider-adapter';
 import { createQwenAdapter } from './qwen';
 import type { PromptTabExecutor } from './site-adapter';
 
@@ -40,10 +37,4 @@ export function createProviderRegistry(
     registry[entry.id] = entry.create(executor);
   }
   return registry;
-}
-
-export function createGoogleAiModeFactCheckAdapter(
-  executor: PromptTabExecutor,
-): FactCheckAdapter {
-  return createGoogleAiModeAdapter(executor);
 }

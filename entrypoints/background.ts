@@ -1,10 +1,8 @@
 import type { RuntimeMessage, Settings } from '../src/domain/types';
 import { autoSyncEntryIfEnabled } from '../src/export/markdown-export-service';
 import { ExpansionOrchestrator } from '../src/orchestrator/expansion-orchestrator';
-import {
-  createGoogleAiModeFactCheckAdapter,
-  createProviderRegistry,
-} from '../src/providers/provider-registry';
+import { createGoogleAiModeAdapter } from '../src/providers/google-ai-mode';
+import { createProviderRegistry } from '../src/providers/provider-registry';
 import { createTabManager } from '../src/providers/tab-manager';
 import { createWikipediaClient } from '../src/services/wikipedia-client';
 import { defaultKnowledgeStore } from '../src/storage/indexeddb-knowledge-store';
@@ -16,8 +14,24 @@ function createOrchestrator(): ExpansionOrchestrator {
     knowledgeStore: defaultKnowledgeStore,
     wikipediaClient: createWikipediaClient(),
     providers,
-    googleAiModeAdapter: createGoogleAiModeFactCheckAdapter(tabManager),
+    googleAiModeAdapter: createGoogleAiModeAdapter(tabManager),
   });
+}
+
+function notifyEntrySaved(entryId: string): void {
+  try {
+    const maybePromise = browser.runtime.sendMessage({
+      type: 'ENTRY_SAVED',
+      payload: { entryId },
+    } as RuntimeMessage);
+    if (maybePromise && typeof maybePromise.catch === 'function') {
+      maybePromise.catch(() => {
+        // No dashboard/popup listening is fine.
+      });
+    }
+  } catch {
+    // Ignore notification failures.
+  }
 }
 
 export default defineBackground(() => {
@@ -39,24 +53,25 @@ export default defineBackground(() => {
         return false;
       }
 
-      // Silent background execution: no toolbar badge or system notification.
+      // Acknowledge immediately so popup/content script never blocks on the
+      // full multi-provider expansion; run silently in the background.
+      const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      sendResponse({ ok: true, runId });
       const orchestrator = createOrchestrator();
-      orchestrator
+      void orchestrator
         .run({
+          runId,
           seedInput,
           useDecomposition: message.payload.useDecomposition,
           outputLanguage: message.payload.outputLanguage,
         })
-        .then(({ run, entry }) => {
-          sendResponse({ ok: true, runId: run.id, entryId: entry.id });
+        .then(({ entry }) => {
+          notifyEntrySaved(entry.id);
         })
         .catch((err: unknown) => {
-          sendResponse({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
+          console.error('AI Wiki Tutor expansion run failed:', err);
         });
-      return true;
+      return false;
     }
 
     if (message.type === 'GET_SETTINGS') {

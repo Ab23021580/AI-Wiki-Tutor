@@ -195,7 +195,7 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
     const existingById = await requestToPromise<Entry | undefined>(
       entriesStore.get(entry.id),
     );
-    const existingByTitle =
+    const existingEntry =
       existingById ??
       (await requestToPromise<Entry | undefined>(
         entriesStore.index('by_title').get(entry.title),
@@ -204,19 +204,33 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
     let snapshot: EntrySnapshot | undefined;
     let nextEntry: Entry = entry;
 
-    if (existingByTitle && existingByTitle.title === entry.title) {
+    // Snapshot only when a new Expansion Run replaces an exact-title Entry.
+    // Same-id updates (e.g. consolidating a Socratic takeaway) keep the same
+    // latestRunId and must not create noisy history snapshots.
+    const isReplacementRun =
+      existingEntry !== undefined &&
+      (existingEntry.id !== entry.id ||
+        existingEntry.latestRunId !== entry.latestRunId);
+
+    if (
+      existingEntry &&
+      existingEntry.title === entry.title &&
+      isReplacementRun
+    ) {
       snapshot = {
         id: generateId('snap'),
-        entryId: existingByTitle.id,
-        previousTitle: existingByTitle.title,
-        markdownSnapshot: serializeEntrySnapshotMarkdown(existingByTitle),
+        entryId: existingEntry.id,
+        previousTitle: existingEntry.title,
+        markdownSnapshot: serializeEntrySnapshotMarkdown(existingEntry),
         archivedAt: Date.now(),
       };
       await requestToPromise(snapshotsStore.put(snapshot));
       nextEntry = {
         ...entry,
-        id: existingByTitle.id,
+        id: existingEntry.id,
       };
+    } else if (existingEntry && existingEntry.id === entry.id) {
+      nextEntry = entry;
     }
 
     await requestToPromise(entriesStore.put(nextEntry));
@@ -230,6 +244,37 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
     const db = await this.open();
     const tx = db.transaction(STORES.entries, 'readwrite');
     await requestToPromise(tx.objectStore(STORES.entries).delete(id));
+    await transactionDone(tx);
+  }
+
+  async deleteEntryCascade(id: string): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(
+      [
+        STORES.entries,
+        STORES.entrySnapshots,
+        STORES.flashcards,
+        STORES.quizAttempts,
+        STORES.socraticSessions,
+      ],
+      'readwrite',
+    );
+    await requestToPromise(tx.objectStore(STORES.entries).delete(id));
+    const indexedStores: Array<[string, string, string]> = [
+      [STORES.entrySnapshots, 'by_entry_id', 'entryId'],
+      [STORES.flashcards, 'by_entry_id', 'entryId'],
+      [STORES.quizAttempts, 'by_entry_id', 'entryId'],
+      [STORES.socraticSessions, 'by_entry_id', 'entryId'],
+    ];
+    for (const [storeName, indexName] of indexedStores) {
+      const store = tx.objectStore(storeName);
+      const keys = await requestToPromise<IDBValidKey[]>(
+        store.index(indexName).getAllKeys(id),
+      );
+      for (const key of keys) {
+        await requestToPromise(store.delete(key));
+      }
+    }
     await transactionDone(tx);
   }
 
@@ -307,11 +352,36 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
     await transactionDone(tx);
   }
 
+  async deleteFlashcardsForEntry(entryId: string): Promise<void> {
+    await this.deleteByEntryId(STORES.flashcards, 'by_entry_id', entryId);
+  }
+
+  private async deleteByEntryId(
+    storeName: string,
+    indexName: string,
+    entryId: string,
+  ): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const keys = await requestToPromise<IDBValidKey[]>(
+      store.index(indexName).getAllKeys(entryId),
+    );
+    for (const key of keys) {
+      await requestToPromise(store.delete(key));
+    }
+    await transactionDone(tx);
+  }
+
   async saveQuizAttempt(attempt: QuizAttempt): Promise<void> {
     const db = await this.open();
     const tx = db.transaction(STORES.quizAttempts, 'readwrite');
     await requestToPromise(tx.objectStore(STORES.quizAttempts).put(attempt));
     await transactionDone(tx);
+  }
+
+  async deleteQuizAttemptsForEntry(entryId: string): Promise<void> {
+    await this.deleteByEntryId(STORES.quizAttempts, 'by_entry_id', entryId);
   }
 
   async listQuizAttempts(entryId?: string): Promise<QuizAttempt[]> {

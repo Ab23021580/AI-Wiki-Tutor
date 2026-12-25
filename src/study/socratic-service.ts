@@ -7,6 +7,7 @@ import type {
   SocraticSession,
 } from '../domain/types';
 import type { ProviderAdapter } from '../providers/provider-adapter';
+import { resolveLeadPriority } from '../domain/settings';
 import type { KnowledgeStore } from '../storage/knowledge-store';
 
 export interface SocraticServiceDeps {
@@ -120,7 +121,14 @@ export class SocraticService {
       startedAt: now,
       updatedAt: now,
     };
-    return this.runTurn(session, entry, text, settings.leadPriority, settings.providerTimeoutMs, settings.tabMode);
+    return this.runTurn(
+      session,
+      entry,
+      text,
+      resolveLeadPriority(settings),
+      settings.providerTimeoutMs,
+      settings.tabMode,
+    );
   }
 
   async continueSession(
@@ -139,12 +147,13 @@ export class SocraticService {
       ],
       updatedAt: now,
     };
-    const priority = session.providerId
+    const enabledPriority = resolveLeadPriority(settings);
+    const priority = session.providerId && enabledPriority.includes(session.providerId)
       ? [
           session.providerId,
-          ...settings.leadPriority.filter((id) => id !== session.providerId),
+          ...enabledPriority.filter((id) => id !== session.providerId),
         ]
-      : settings.leadPriority;
+      : enabledPriority;
     return this.runTurn(
       nextSession,
       entry,

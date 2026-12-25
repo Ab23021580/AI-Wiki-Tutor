@@ -37,10 +37,17 @@ export interface EntrySection {
 }
 
 export interface ClaimSource {
-  source: FactCheckSourceId | string;
+  source: FactCheckSourceId;
   title: string;
   url: string;
   snippet?: string;
+}
+
+export interface GroundingArticle {
+  language: 'zh' | 'en';
+  title: string;
+  summary: string;
+  url: string;
 }
 
 export interface VerificationClaim {
@@ -74,8 +81,10 @@ export interface StudyGuide {
   quizzes: QuizItem[];
 }
 
+export type ErrorTarget = ProviderId | FactCheckSourceId | 'collector';
+
 export interface ErrorLogEntry {
-  target: ProviderId | FactCheckSourceId | string;
+  target: ErrorTarget;
   reason: string;
   timestamp: number;
 }
@@ -92,7 +101,11 @@ export interface Entry {
   consensus: string;
   differences: string;
   contradictions: string[];
+  /** Verification results aligned with `contradictions` by claim text. */
+  contradictionVerifications?: VerificationClaim[];
   claims: VerificationClaim[];
+  /** Wikipedia baseline grounding captured before Decomposition. */
+  grounding?: GroundingArticle;
   rawResponses: RawProviderResponse[];
   studyGuide?: StudyGuide;
   errorLogs: ErrorLogEntry[];
@@ -202,12 +215,13 @@ export type RuntimeMessage =
       };
     }
   | { type: 'GET_SETTINGS' }
-  | { type: 'SAVE_SETTINGS'; payload: Partial<Settings> };
+  | { type: 'SAVE_SETTINGS'; payload: Partial<Settings> }
+  | { type: 'ENTRY_SAVED'; payload: { entryId: string } };
 
 export type SubmitSeedInputResponse = {
   ok: true;
   runId: string;
-  entryId: string;
+  entryId?: string;
 };
 
 export type SettingsResponse = {

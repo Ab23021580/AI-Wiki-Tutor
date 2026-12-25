@@ -212,4 +212,90 @@ describe('IndexedDBKnowledgeStore', () => {
     expect(await store.listFlashcards('e-crdt')).toEqual([]);
     expect(await store.listSocraticSessions('e-crdt')).toEqual([]);
   });
+
+  it('does not snapshot same-id updates from the same run (e.g. Socratic takeaway consolidation)', async () => {
+    const original = makeEntry({
+      id: 'e-same',
+      title: 'Same Entry',
+      summary: 'Original summary',
+      latestRunId: 'run-1',
+    });
+    await store.upsertEntry(original);
+
+    const updated = {
+      ...original,
+      summary: 'Updated summary with takeaway',
+      updatedAt: original.updatedAt + 1000,
+    };
+    const result = await store.upsertEntry(updated);
+
+    expect(result.snapshot).toBeUndefined();
+    expect(result.entry.summary).toBe('Updated summary with takeaway');
+    expect(await store.listSnapshots('e-same')).toEqual([]);
+  });
+
+  it('deletes flashcards and quiz attempts for an entry and cascades entry deletion', async () => {
+    const entry = makeEntry({ id: 'e-cascade', title: 'Cascade' });
+    await store.upsertEntry(entry);
+    await store.saveSnapshot({
+      id: 'snap-1',
+      entryId: 'e-cascade',
+      previousTitle: 'Cascade',
+      markdownSnapshot: 'old',
+      archivedAt: 1,
+    });
+    for (const id of ['fc-a', 'fc-b']) {
+      await store.saveFlashcard({
+        id,
+        entryId: 'e-cascade',
+        front: id,
+        back: 'answer',
+        dueAt: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        reps: 0,
+        lapses: 0,
+      });
+    }
+    await store.saveQuizAttempt({
+      id: 'qa-1',
+      entryId: 'e-cascade',
+      quizId: 'q-1',
+      selectedIndex: 0,
+      isCorrect: true,
+      attemptedAt: 1,
+    });
+    await store.saveSocraticSession({
+      id: 'ss-1',
+      entryId: 'e-cascade',
+      messages: [],
+      startedAt: 1,
+      updatedAt: 1,
+    });
+
+    await store.deleteFlashcardsForEntry('e-cascade');
+    expect(await store.listFlashcards('e-cascade')).toEqual([]);
+    // Quiz attempts remain until explicitly cleared.
+    expect(await store.listQuizAttempts('e-cascade')).toHaveLength(1);
+    await store.deleteQuizAttemptsForEntry('e-cascade');
+    expect(await store.listQuizAttempts('e-cascade')).toEqual([]);
+
+    await store.saveFlashcard({
+      id: 'fc-c',
+      entryId: 'e-cascade',
+      front: 'still here',
+      back: 'answer',
+      dueAt: 0,
+      intervalDays: 0,
+      easeFactor: 2.5,
+      reps: 0,
+      lapses: 0,
+    });
+    await store.deleteEntryCascade('e-cascade');
+    expect(await store.getEntryById('e-cascade')).toBeUndefined();
+    expect(await store.listSnapshots('e-cascade')).toEqual([]);
+    expect(await store.listFlashcards('e-cascade')).toEqual([]);
+    expect(await store.listQuizAttempts('e-cascade')).toEqual([]);
+    expect(await store.listSocraticSessions('e-cascade')).toEqual([]);
+  });
 });

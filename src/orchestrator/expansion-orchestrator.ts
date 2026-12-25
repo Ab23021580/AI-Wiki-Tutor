@@ -1,18 +1,21 @@
-import type {
-  ClaimSource,
-  Entry,
-  EntrySnapshot,
-  ErrorLogEntry,
-  ExpansionRun,
-  Flashcard,
-  OutputLanguage,
-  ProviderId,
-  RawProviderResponse,
-  StudyGuide,
-  TabMode,
-  VerificationClaim,
-  VerificationStatus,
+import {
+  DEFAULT_SETTINGS,
+  type ClaimSource,
+  type Entry,
+  type EntrySnapshot,
+  type ErrorLogEntry,
+  type ErrorTarget,
+  type ExpansionRun,
+  type Flashcard,
+  type OutputLanguage,
+  type ProviderId,
+  type RawProviderResponse,
+  type StudyGuide,
+  type TabMode,
+  type VerificationClaim,
+  type VerificationStatus,
 } from '../domain/types';
+import { resolveLeadPriority } from '../domain/settings';
 import type {
   FactCheckAdapter,
   PromptRequestOptions,
@@ -27,14 +30,17 @@ import {
   slugifyTitle,
   type KnowledgeStore,
 } from '../storage/knowledge-store';
+import { claimMatchesSourceText } from '../services/claim-matching';
 import { applyBidirectionalLinks, findBidirectionalLinks } from './linking';
 import {
+  buildClaimExtractionPrompt,
   buildCollectionPrompt,
   buildDecompositionPrompt,
   buildFixedTemplateSubQuestions,
   buildStudyGuidePrompt,
   buildSynthesisPrompt,
   buildVerificationPrompt,
+  parseClaimExtractionResponse,
   parseDecompositionResponse,
   parseStudyGuideResponse,
   parseSynthesisResponse,
@@ -100,6 +106,8 @@ export interface ExpansionRunInput {
   seedInput: string;
   useDecomposition?: boolean;
   outputLanguage?: OutputLanguage;
+  /** Optional caller-provided run id (used to acknowledge submission immediately). */
+  runId?: string;
   onPhaseChange?: (phase: ExpansionPhase, detail?: string) => void;
 }
 
@@ -128,7 +136,7 @@ function formatThrownError(error: unknown): string {
 }
 
 async function callWithTimeout(
-  target: string,
+  target: ErrorTarget,
   timeoutMs: number,
   tabMode: TabMode,
   now: () => number,
@@ -195,10 +203,11 @@ export class ExpansionOrchestrator {
     const settings = await this.store.getSettings();
     const useDecomposition = input.useDecomposition ?? settings.useDecomposition;
     const outputLanguage = input.outputLanguage ?? settings.outputLanguage;
-    const timeoutMs = settings.providerTimeoutMs || 90_000;
+    const timeoutMs = settings.providerTimeoutMs || DEFAULT_SETTINGS.providerTimeoutMs;
     const tabMode = settings.tabMode;
+    const leadPriority = resolveLeadPriority(settings);
 
-    const runId = this.makeId('run');
+    const runId = input.runId ?? this.makeId('run');
     const startedAt = this.now();
     const errorLogs: ErrorLogEntry[] = [];
     const failedLeads = new Set<ProviderId>();
@@ -240,7 +249,7 @@ export class ExpansionOrchestrator {
         outputLanguage,
       );
       const decompOutcome = await runWithLeadFallback(
-        settings.leadPriority,
+        leadPriority,
         failedLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
@@ -347,7 +356,7 @@ export class ExpansionOrchestrator {
       );
 
       const synthesisOutcome = await runWithLeadFallback(
-        settings.leadPriority,
+        leadPriority,
         failedLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
@@ -391,67 +400,184 @@ export class ExpansionOrchestrator {
 
     // Stage 5: Second-stage Verification against Wikipedia + optional Google AI Mode
     emit('verifying');
-    const verifiedClaims: VerificationClaim[] = [];
-    if (synthesis && synthesis.claims.length > 0) {
-      for (const claim of synthesis.claims) {
-        const sources: ClaimSource[] = [];
-        let wikiVerified = false;
-        let googleStatus: VerificationStatus | null = null;
-        let note: string | undefined;
 
-        const wikiCheck = await this.wikipediaClient.verifyClaim(
-          claim.claim,
-          settings.wikiLanguages,
+    // The Lead Provider extracts checkable claims/contradictions from the
+    // synthesized draft (with priority fallback); synthesis output alone may
+    // omit figures, dates, or contradictions.
+    if (synthesis) {
+      const extractionPrompt = buildClaimExtractionPrompt(
+        seedInput,
+        synthesis.summary,
+        synthesis.sections,
+        synthesis.consensus,
+        synthesis.differences,
+        rawResponses,
+        outputLanguage,
+      );
+      const extractionOutcome = await runWithLeadFallback(
+        leadPriority,
+        failedLeads,
+        async (providerId) => {
+          const adapter = this.providers[providerId];
+          if (!adapter) {
+            return {
+              ok: false,
+              error: {
+                target: providerId,
+                reason: 'Provider adapter not registered',
+                timestamp: this.now(),
+              },
+            };
+          }
+          const res = await callWithTimeout(
+            providerId,
+            timeoutMs,
+            tabMode,
+            this.now,
+            (opts) =>
+              adapter.sendPromptAndCollectResponse(extractionPrompt, opts),
+          );
+          if (!res.ok) return res;
+          return {
+            ok: true,
+            value: parseClaimExtractionResponse(res.text, this.makeId),
+          };
+        },
+      );
+      if (extractionOutcome.ok) {
+        const extracted = extractionOutcome.value;
+        const seenClaims = new Set(
+          synthesis.claims.map((c) => c.claim.trim().toLowerCase()),
         );
-        if (wikiCheck.ok) {
-          wikiVerified = true;
+        const mergedClaims = [...synthesis.claims];
+        for (const claim of extracted.claims) {
+          const key = claim.claim.trim().toLowerCase();
+          if (!key || seenClaims.has(key)) continue;
+          seenClaims.add(key);
+          mergedClaims.push(claim);
+        }
+        const seenContradictions = new Set(
+          synthesis.contradictions.map((c) => c.trim().toLowerCase()),
+        );
+        const mergedContradictions = [...synthesis.contradictions];
+        for (const contradiction of extracted.contradictions) {
+          const key = contradiction.trim().toLowerCase();
+          if (!key || seenContradictions.has(key)) continue;
+          seenContradictions.add(key);
+          mergedContradictions.push(contradiction);
+        }
+        synthesis = {
+          ...synthesis,
+          claims: mergedClaims,
+          contradictions: mergedContradictions,
+        };
+      } else if (extractionOutcome.errors.length > 0) {
+        errorLogs.push(...extractionOutcome.errors);
+      }
+    }
+
+    let googleDisabled = false;
+
+    const verifySingleClaim = async (
+      claim: VerificationClaim,
+    ): Promise<VerificationClaim> => {
+      const sources: ClaimSource[] = [];
+      let wikiSupported = false;
+      let googleStatus: VerificationStatus | null = null;
+      let note: string | undefined;
+
+      const wikiCheck = await this.wikipediaClient.verifyClaim(
+        claim.claim,
+        settings.wikiLanguages,
+      );
+      if (wikiCheck.ok) {
+        // A Wikipedia search hit alone does not prove the claim; require
+        // meaningful overlap with the returned summary.
+        if (claimMatchesSourceText(claim.claim, wikiCheck.article.summary)) {
+          wikiSupported = true;
           sources.push({
             source: 'wikipedia',
             title: wikiCheck.article.title,
             url: wikiCheck.article.url,
             snippet: wikiCheck.article.summary,
           });
-        } else if (wikiCheck.error.reason !== 'No matching article found') {
-          errorLogs.push(wikiCheck.error);
         }
+      } else if (
+        wikiCheck.error.reason !== 'No matching article found' &&
+        wikiCheck.error.reason !== 'Not found'
+      ) {
+        errorLogs.push(wikiCheck.error);
+      }
 
-        if (this.googleAiModeAdapter) {
-          const prompt = buildVerificationPrompt(claim.claim, outputLanguage);
-          const googleRes = await callWithTimeout(
+      if (this.googleAiModeAdapter && !googleDisabled) {
+        const prompt = buildVerificationPrompt(claim.claim, outputLanguage);
+        const googleRes = await callWithTimeout(
+          this.googleAiModeAdapter.id,
+          timeoutMs,
+          tabMode,
+          this.now,
+          (opts) =>
+            this.googleAiModeAdapter!.sendPromptAndCollectResponse(prompt, opts),
+        );
+
+        if (googleRes.ok) {
+          const verdict = parseVerificationResponse(
+            googleRes.text,
             this.googleAiModeAdapter.id,
-            timeoutMs,
-            tabMode,
-            this.now,
-            (opts) =>
-              this.googleAiModeAdapter!.sendPromptAndCollectResponse(prompt, opts),
           );
-
-          if (googleRes.ok) {
-            const verdict = parseVerificationResponse(
-              googleRes.text,
-              this.googleAiModeAdapter.id,
-            );
-            googleStatus = verdict.status;
-            if (verdict.note) note = verdict.note;
-            sources.push(...verdict.sources);
-          } else {
-            errorLogs.push(googleRes.error);
-          }
+          googleStatus = verdict.status;
+          if (verdict.note) note = verdict.note;
+          sources.push(...verdict.sources);
+        } else {
+          // Auto-skip Google AI Mode after the first failure: one brief error
+          // log line instead of repeating a temp tab per claim.
+          errorLogs.push(googleRes.error);
+          googleDisabled = true;
         }
+      }
 
-        let status: VerificationStatus = 'unverified';
-        if (googleStatus === 'disputed') {
-          status = 'disputed';
-        } else if (googleStatus === 'verified' || wikiVerified) {
-          status = 'verified';
-        }
+      let status: VerificationStatus = 'unverified';
+      if (googleStatus === 'disputed') {
+        status = 'disputed';
+      } else if (googleStatus === 'verified') {
+        status = 'verified';
+      } else if (googleStatus === null && wikiSupported) {
+        // Google was unavailable/skipped; a strong Wikipedia match may confirm.
+        status = 'verified';
+      }
 
-        verifiedClaims.push({
-          ...claim,
-          status,
-          sources,
-          ...(note ? { note } : {}),
-        });
+      return {
+        ...claim,
+        status,
+        sources,
+        ...(note ? { note } : {}),
+      };
+    };
+
+    const verifiedClaims: VerificationClaim[] = [];
+    if (synthesis) {
+      for (const claim of synthesis.claims) {
+        verifiedClaims.push(await verifySingleClaim(claim));
+      }
+    }
+
+    const contradictionVerifications: VerificationClaim[] = [];
+    if (synthesis) {
+      const verifiedByText = new Map(
+        verifiedClaims.map((claim) => [claim.claim.trim().toLowerCase(), claim]),
+      );
+      for (const contradiction of synthesis.contradictions) {
+        const existing = verifiedByText.get(contradiction.trim().toLowerCase());
+        contradictionVerifications.push(
+          existing
+            ? { ...existing, id: this.makeId('claim') }
+            : await verifySingleClaim({
+                id: this.makeId('claim'),
+                claim: contradiction,
+                status: 'unverified',
+                sources: [],
+              }),
+        );
       }
     }
 
@@ -464,6 +590,7 @@ export class ExpansionOrchestrator {
       ...sections.map((section) => `${section.heading}\n${section.content}`),
       synthesis?.consensus ?? '',
       synthesis?.differences ?? '',
+      ...(synthesis?.claims.map((claim) => claim.claim) ?? []),
       ...(synthesis?.contradictions ?? []),
     ].join('\n');
 
@@ -483,7 +610,7 @@ export class ExpansionOrchestrator {
     let studyGuide: StudyGuide | undefined;
     let flashcardDrafts: ParsedFlashcardDraft[] = [];
 
-    if (synthesis) {
+    if (rawSummary.trim()) {
       const studyGuidePrompt = buildStudyGuidePrompt(
         entryTitle,
         rawSummary,
@@ -491,7 +618,7 @@ export class ExpansionOrchestrator {
       );
 
       const sgOutcome = await runWithLeadFallback(
-        settings.leadPriority,
+        leadPriority,
         failedLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
@@ -531,6 +658,14 @@ export class ExpansionOrchestrator {
         flashcardDrafts = sgOutcome.value.flashcards;
       } else {
         errorLogs.push(...sgOutcome.errors);
+        // Keep the Entry studyable even when every Lead Provider is
+        // unavailable: fall back to the best available grounding summary.
+        studyGuide = {
+          analogy: '',
+          formalConcept: rawSummary,
+          examples: [],
+          quizzes: [],
+        };
       }
     }
 
@@ -549,7 +684,20 @@ export class ExpansionOrchestrator {
       consensus: synthesis?.consensus ?? '',
       differences: synthesis?.differences ?? '',
       contradictions: synthesis?.contradictions ?? [],
+      ...(contradictionVerifications.length > 0
+        ? { contradictionVerifications }
+        : {}),
       claims: verifiedClaims,
+      ...(wikiBaseline
+        ? {
+            grounding: {
+              language: wikiBaseline.language,
+              title: wikiBaseline.title,
+              summary: wikiBaseline.summary,
+              url: wikiBaseline.url,
+            },
+          }
+        : {}),
       rawResponses,
       ...(studyGuide ? { studyGuide } : {}),
       errorLogs,
@@ -558,6 +706,13 @@ export class ExpansionOrchestrator {
     };
 
     const upsertResult = await this.store.upsertEntry(entryDraft);
+
+    // A replacement run for an exact duplicate title starts fresh learning
+    // progress instead of mixing old flashcards/quiz attempts with new ones.
+    if (upsertResult.snapshot) {
+      await this.store.deleteFlashcardsForEntry(upsertResult.entry.id);
+      await this.store.deleteQuizAttemptsForEntry(upsertResult.entry.id);
+    }
 
     const flashcards: Flashcard[] = [];
     for (const draft of flashcardDrafts) {
