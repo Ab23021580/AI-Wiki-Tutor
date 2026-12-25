@@ -1,4 +1,5 @@
 import type { RuntimeMessage, Settings } from '../src/domain/types';
+import { autoSyncEntryIfEnabled } from '../src/export/markdown-export-service';
 import { ExpansionOrchestrator } from '../src/orchestrator/expansion-orchestrator';
 import {
   createGoogleAiModeFactCheckAdapter,
@@ -20,6 +21,11 @@ function createOrchestrator(): ExpansionOrchestrator {
 }
 
 export default defineBackground(() => {
+  // Optional Markdown auto-sync for Entries saved while the dashboard is closed.
+  defaultKnowledgeStore.onEntrySaved(async (entry) => {
+    await autoSyncEntryIfEnabled(entry);
+  });
+
   browser.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
     const message = rawMessage as RuntimeMessage | undefined;
     if (!message || typeof message !== 'object' || !('type' in message)) {

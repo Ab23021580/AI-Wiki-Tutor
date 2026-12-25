@@ -1,5 +1,12 @@
-import { ArrowDown, ArrowUp, Check, Save } from 'lucide-react';
-import { useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  FolderOpen,
+  FolderX,
+  Save,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
   ALL_PROVIDER_IDS,
   PROVIDER_LABELS,
@@ -9,6 +16,13 @@ import {
   type Settings,
   type TabMode,
 } from '../../src/domain/types';
+import {
+  clearStoredDirectoryHandle,
+  ensureDirectoryWritable,
+  getStoredDirectoryHandle,
+  pickDirectoryHandle,
+  saveStoredDirectoryHandle,
+} from '../../src/export/directory-sync';
 
 interface SettingsViewProps {
   settings: Settings;
@@ -19,8 +33,74 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [syncFolderName, setSyncFolderName] = useState<string | null>(null);
+  const [syncFolderBusy, setSyncFolderBusy] = useState(false);
+  const [syncFolderError, setSyncFolderError] = useState<string | null>(null);
 
   const isZh = draft.outputLanguage === 'zh-TW';
+
+  useEffect(() => {
+    getStoredDirectoryHandle()
+      .then((handle) => setSyncFolderName(handle?.name ?? null))
+      .catch(() => setSyncFolderName(null));
+  }, []);
+
+  async function handleChooseSyncFolder() {
+    setSyncFolderBusy(true);
+    setSyncFolderError(null);
+    try {
+      const picked = await pickDirectoryHandle();
+      if (picked.status === 'unsupported') {
+        setSyncFolderError(
+          isZh
+            ? '此瀏覽器不支援資料夾授權，請改用知識庫的一鍵 ZIP 匯出。'
+            : 'This browser does not support folder access. Use one-click ZIP export from the Knowledge Base instead.',
+        );
+        return;
+      }
+      if (picked.status === 'cancelled') return;
+
+      const writable = await ensureDirectoryWritable(picked.handle, {
+        request: true,
+      });
+      if (!writable) {
+        setSyncFolderError(
+          isZh
+            ? '未取得資料夾寫入權限，請再試一次並允許存取。'
+            : 'Folder write permission was not granted. Try again and allow access.',
+        );
+        return;
+      }
+
+      await saveStoredDirectoryHandle(picked.handle);
+      setSyncFolderName(picked.handle.name ?? 'Markdown folder');
+    } catch (error) {
+      setSyncFolderError(
+        isZh
+          ? `選擇資料夾失敗：${error instanceof Error ? error.message : String(error)}`
+          : `Could not select folder: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setSyncFolderBusy(false);
+    }
+  }
+
+  async function handleClearSyncFolder() {
+    setSyncFolderBusy(true);
+    setSyncFolderError(null);
+    try {
+      await clearStoredDirectoryHandle();
+      setSyncFolderName(null);
+    } catch (error) {
+      setSyncFolderError(
+        isZh
+          ? `移除資料夾失敗：${error instanceof Error ? error.message : String(error)}`
+          : `Could not disconnect folder: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setSyncFolderBusy(false);
+    }
+  }
 
   function toggleProvider(id: ProviderId) {
     setDraft((prev) => {
@@ -316,8 +396,8 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
             </p>
             <p className="text-[11px] text-slate-500">
               {isZh
-                ? '每次儲存條目時自動寫入本機資料夾（Ticket 08 接入匯出引擎）。'
-                : 'Automatically write each saved Entry to a local Markdown folder.'}
+                ? '每次儲存或更新條目時，自動寫入所選的本機 Markdown 資料夾。'
+                : 'Automatically write each saved or updated Entry to the selected local Markdown folder.'}
             </p>
           </div>
           <input
@@ -332,6 +412,69 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
             className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
           />
         </label>
+
+        <div className="border-t border-slate-100" />
+
+        <div className="flex flex-col gap-2">
+          <div>
+            <p className="text-xs font-semibold text-slate-800">
+              {isZh ? '自動同步資料夾' : 'Auto-sync folder'}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {syncFolderName
+                ? isZh
+                  ? `已連接資料夾：「${syncFolderName}」`
+                  : `Connected folder: "${syncFolderName}"`
+                : isZh
+                  ? '尚未選擇資料夾。啟用自動同步前，請先選擇一個本機資料夾。'
+                  : 'No folder selected yet. Choose a local folder before enabling auto-sync.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={syncFolderBusy}
+              onClick={() => void handleChooseSyncFolder()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 transition cursor-pointer"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              {syncFolderBusy
+                ? isZh
+                  ? '處理中…'
+                  : 'Working…'
+                : syncFolderName
+                  ? isZh
+                    ? '更換資料夾'
+                    : 'Change folder'
+                  : isZh
+                    ? '選擇資料夾'
+                    : 'Choose folder'}
+            </button>
+            {syncFolderName && (
+              <button
+                type="button"
+                disabled={syncFolderBusy}
+                onClick={() => void handleClearSyncFolder()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 transition cursor-pointer"
+              >
+                <FolderX className="h-3.5 w-3.5" />
+                {isZh ? '解除資料夾' : 'Disconnect folder'}
+              </button>
+            )}
+          </div>
+          {draft.autoSyncMarkdown && !syncFolderName && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+              {isZh
+                ? '自動同步已啟用，但尚未選擇資料夾，因此不會寫入任何檔案。'
+                : 'Auto-sync is enabled, but no folder is selected, so nothing will be written yet.'}
+            </p>
+          )}
+          {syncFolderError && (
+            <p className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+              {syncFolderError}
+            </p>
+          )}
+        </div>
       </section>
 
       {savedAt && (

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Download,
   GraduationCap,
+  Loader2,
   Search,
   Settings as SettingsIcon,
   Sparkles,
@@ -12,6 +14,7 @@ import {
   type EntrySnapshot,
   type Settings,
 } from '../../src/domain/types';
+import { exportEntriesToMarkdown } from '../../src/export/markdown-export-service';
 import { defaultKnowledgeStore } from '../../src/storage/indexeddb-knowledge-store';
 import { EntryDetail } from './EntryDetail';
 import { FlashcardReviewView } from './FlashcardReviewView';
@@ -28,8 +31,47 @@ export function Dashboard() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const isZh = settings.outputLanguage === 'zh-TW';
+
+  async function handleExportMarkdown() {
+    if (entries.length === 0) {
+      setExportNotice(isZh ? '目前沒有條目可匯出。' : 'No entries to export yet.');
+      return;
+    }
+    setExporting(true);
+    setExportNotice(null);
+    try {
+      const result = await exportEntriesToMarkdown(entries);
+      if (result.mode === 'directory') {
+        setExportNotice(
+          isZh
+            ? `已匯出 ${result.count} 篇條目至資料夾「${result.folderName ?? ''}」。`
+            : `Exported ${result.count} entries to "${result.folderName ?? ''}".`,
+        );
+      } else if (result.mode === 'zip') {
+        setExportNotice(
+          isZh
+            ? `已下載 ZIP 壓縮檔（${result.count} 篇條目）。`
+            : `Downloaded ZIP archive (${result.count} entries).`,
+        );
+      } else if (result.mode === 'cancelled') {
+        setExportNotice(isZh ? '已取消匯出。' : 'Export cancelled.');
+      } else {
+        setExportNotice(isZh ? '目前沒有條目可匯出。' : 'No entries to export yet.');
+      }
+    } catch (error) {
+      setExportNotice(
+        isZh
+          ? `匯出失敗：${error instanceof Error ? error.message : String(error)}`
+          : `Export failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function refreshEntries() {
     const list = await defaultKnowledgeStore.listEntries();
@@ -170,6 +212,34 @@ export function Dashboard() {
             {isZh ? '設定' : 'Settings'}
           </button>
         </nav>
+
+        {/* One-click Obsidian Markdown export */}
+        <div className="px-3 py-2 border-b border-slate-100 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => void handleExportMarkdown()}
+            disabled={exporting || entries.length === 0}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+          >
+            {exporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {exporting
+              ? isZh
+                ? '匯出中…'
+                : 'Exporting…'
+              : isZh
+                ? '一鍵匯出 Obsidian Markdown'
+                : 'Export Obsidian Markdown'}
+          </button>
+          {exportNotice && (
+            <p className="text-[11px] leading-snug text-slate-500">
+              {exportNotice}
+            </p>
+          )}
+        </div>
 
         {/* Search + Tag chips */}
         {activeTab === 'kb' && (
