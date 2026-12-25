@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Wiki Tutor — Expansion Run 狀態機原型（PROTOTYPE）</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #18202c;
+      --muted: #5a6578;
+      --border: #dde2ea;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --ok: #15803d;
+      --warn: #b45309;
+      --bad: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+    .badge-proto {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #bfdbfe;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .intro { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .kv {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #fafbfc;
+    }
+    .kv .k { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .kv .v { font-size: 14px; font-weight: 600; word-break: break-word; }
+    .change-note {
+      margin-top: 12px;
+      padding: 8px 12px;
+      background: var(--accent-soft);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      font-size: 13px;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    button {
+      font: inherit;
+      font-size: 13px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button.primary:hover:not(:disabled) { opacity: 0.92; color: #fff; }
+    button.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      display: inline-block;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      margin: 2px 4px 2px 0;
+    }
+    .pill.ok { color: var(--ok); border-color: #bbf7d0; background: #f0fdf4; }
+    .pill.warn { color: var(--warn); border-color: #fde68a; background: #fffbeb; }
+    .pill.bad { color: var(--bad); border-color: #fecaca; background: #fef2f2; }
+    .list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+    .small { font-size: 12px; color: var(--muted); }
+    .steps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .scenario-desc { font-size: 13px; color: var(--muted); margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge-proto">Throwaway Logic Prototype</span>
+    <h1>AI Wiki Tutor — Expansion Run 狀態機原型</h1>
+    <p class="intro">
+      這個單頁離線原型只用來驗證一個核心問題：<strong>「兩段式查證 + 5 個生成式 AI 平行收集 + 自動跳過失敗 + 主力 AI 遞補 + 全部失敗仍保留空條目 + 重複標題快照」</strong>的狀態轉換與資料結構是否符合你的直覺？
+      所有資料皆存在記憶體中，不連網、不存資料庫。
+    </p>
+
+    <div class="card">
+      <h2>引導情境（Walkthroughs）</h2>
+      <div class="tabs" id="scenarioTabs"></div>
+      <p class="scenario-desc" id="scenarioDesc"></p>
+      <div class="steps" id="scenarioSteps"></div>
+    </div>
+
+    <div class="card">
+      <h2>自由操作（Free Play）</h2>
+      <div class="btn-row" id="freePlayButtons"></div>
+    </div>
+
+    <div class="card">
+      <h2>目前狀態（Current State）</h2>
+      <div class="grid" id="stateGrid"></div>
+      <div class="change-note" id="lastEvent">尚未執行動作。</div>
+
+      <div class="grid" style="margin-top: 12px;">
+        <div class="kv">
+          <div class="k">子問題（subQuestions）</div>
+          <div id="subQuestions"></div>
+        </div>
+        <div class="kv">
+          <div class="k">各 AI 狀態（Providers）</div>
+          <div id="providersBox"></div>
+        </div>
+        <div class="kv">
+          <div class="k">查證徽章（Verification Claims）</div>
+          <div id="claimsBox"></div>
+        </div>
+        <div class="kv">
+          <div class="k">底部錯誤紀錄（errorLogs）</div>
+          <div id="errorsBox"></div>
+        </div>
+      </div>
+
+      <div class="kv" style="margin-top: 12px;">
+        <div class="k">知識庫（Knowledge Base）</div>
+        <div id="kbBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Portable, pure logic module (no DOM references).
+       Can be lifted directly into the real Expansion Orchestrator.
+       ========================================================= -->
+  <script>
+    const PROVIDERS = ["gemini", "claude", "chatgpt", "deepseek", "qwen"];
+    const DEFAULT_LEAD_PRIORITY = ["gemini", "claude", "chatgpt", "deepseek", "qwen"];
+
+    function createInitialState(overrides = {}) {
+      return {
+        phase: "idle",
+        seedInput: "量子糾纏",
+        outputLanguage: "zh-TW",
+        useDecomposition: true,
+        leadPriority: [...DEFAULT_LEAD_PRIORITY],
+        activeLead: null,
+        wikiBaseline: null,
+        subQuestions: [],
+        providerResults: Object.fromEntries(
+          PROVIDERS.map((id) => [id, { status: "pending", summary: null, error: null }])
+        ),
+        draftSynthesized: false,
+        verification: {
+          wiki: "pending",
+          googleAiMode: "pending",
+          claims: []
+        },
+        studyGuideReady: false,
+        errorLogs: [],
+        knowledgeBase: overrides.knowledgeBase ?? [
+          { title: "量子力學", summary: "既有條目（供雙向連結）", snapshotCount: 0 }
+        ],
+        snapshots: [],
+        lastEvent: "已重置為初始狀態（idle）。"
+      };
+    }
+
+    function pickLeadProvider(state, failedSet = new Set()) {
+      for (const id of state.leadPriority) {
+        const result = state.providerResults[id];
+        if (!failedSet.has(id) && (!result || result.status !== "failed")) {
+          return id;
+        }
+      }
+      return null;
+    }
+
+    function reduceExpansion(state, action) {
+      const next = structuredClone(state);
+
+      switch (action.type) {
+        case "RESET":
+          return createInitialState(action.overrides);
+
+        case "TOGGLE_DECOMPOSITION":
+          next.useDecomposition = !next.useDecomposition;
+          next.lastEvent = `已切換為：${next.useDecomposition ? "兩段式 AI 拆解" : "固定加深加廣模板"}。`;
+          return next;
+
+        case "START_RUN": {
+          next.phase = "grounding";
+          next.seedInput = action.seedInput || next.seedInput;
+          next.errorLogs = [];
+          next.subQuestions = [];
+          next.wikiBaseline = null;
+          next.draftSynthesized = false;
+          next.studyGuideReady = false;
+          next.activeLead = null;
+          next.verification = { wiki: "pending", googleAiMode: "pending", claims: [] };
+          next.providerResults = Object.fromEntries(
+            PROVIDERS.map((id) => [id, { status: "pending", summary: null, error: null }])
+          );
+          next.lastEvent = `開始 Expansion Run：「${next.seedInput}」（第一階段：抓取維基百科背景定義）。`;
+          return next;
+        }
+
+        case "WIKI_BASELINE_RESULT": {
+          if (action.ok) {
+            next.wikiBaseline = `${action.lang === "en" ? "[EN 備援] " : "[ZH] "}量子糾纏是兩個以上粒子間的非局域關聯現象。`;
+            next.lastEvent = `維基百科背景定錨完成（${action.lang.toUpperCase()}）。`;
+          } else {
+            next.wikiBaseline = null;
+            next.errorLogs.push({ target: "wikipedia-baseline", reason: action.reason || "網路逾時" });
+            next.lastEvent = "維基百科背景定錨失敗 → 自動跳過並記錄錯誤。";
+          }
+          next.phase = "decomposing";
+          return next;
+        }
+
+        case "DECOMPOSE": {
+          if (!next.useDecomposition) {
+            next.activeLead = null;
+            next.subQuestions = ["核心定義", "底層原理", "實際應用", "常見迷思", "進階延伸"];
+            next.phase = "collecting";
+            next.lastEvent = "已套用固定模板產生 5 個子問題 → 進入平行收集。";
+            return next;
+          }
+          const failed = new Set(action.failedLeads || []);
+          for (const id of failed) {
+            next.providerResults[id] = { status: "failed", summary: null, error: "拆解階段失敗/逾時" };
+            next.errorLogs.push({ target: id, reason: "拆解階段失敗/逾時" });
+          }
+          const lead = pickLeadProvider(next, failed);
+          if (!lead) {
+            next.activeLead = null;
+            next.subQuestions = ["核心定義", "底層原理", "實際應用"];
+            next.phase = "collecting";
+            next.lastEvent = "所有主力 AI 皆無法拆解 → 自動退回固定模板並記錄錯誤。";
+            return next;
+          }
+          next.activeLead = lead;
+          next.subQuestions = [
+            `「${next.seedInput}」的核心概念與 [[量子力學]] 的關係`,
+            "為什麼不等於超光速通訊？常見迷思是什麼？",
+            "目前在量子計算與密碼學上的實例"
+          ];
+          next.phase = "collecting";
+          next.lastEvent = `由主力 AI（${lead}）自動拆解出 ${next.subQuestions.length} 個子問題，立即平行派發。`;
+          return next;
+        }
+
+        case "PROVIDER_SUCCEED": {
+          next.providerResults[action.provider] = {
+            status: "ok",
+            summary: `${action.provider} 已回覆完整說明`
+          };
+          next.lastEvent = `${action.provider} 回覆收集成功。`;
+          return next;
+        }
+
+        case "PROVIDER_FAIL": {
+          next.providerResults[action.provider] = {
+            status: "failed",
+            summary: null,
+            error: action.reason || "逾時（90s）"
+          };
+          next.errorLogs.push({ target: action.provider, reason: action.reason || "逾時（90s）" });
+          next.lastEvent = `${action.provider} 失敗（${action.reason || "逾時"}）→ 自動跳過，不暫停流程。`;
+          return next;
+        }
+
+        case "COMPLETE_ALL_OK": {
+          for (const id of PROVIDERS) {
+            if (next.providerResults[id].status === "pending") {
+              next.providerResults[id] = { status: "ok", summary: `${id} 已回覆完整說明` };
+            }
+          }
+          next.phase = "synthesizing";
+          next.lastEvent = "所有平行分頁完成收集 → 進入合成階段。";
+          return next;
+        }
+
+        case "FAIL_ALL_PROVIDERS": {
+          for (const id of PROVIDERS) {
+            next.providerResults[id] = { status: "failed", summary: null, error: "未登入/限流/逾時" };
+            next.errorLogs.push({ target: id, reason: "未登入/限流/逾時" });
+          }
+          next.phase = "synthesizing";
+          next.lastEvent = "5 個生成式 AI 全部失敗 → 準備建立空條目並保留完整錯誤紀錄。";
+          return next;
+        }
+
+        case "SYNTHESIZE": {
+          const okCount = Object.values(next.providerResults).filter((r) => r.status === "ok").length;
+          if (okCount === 0) {
+            next.draftSynthesized = false;
+            next.activeLead = null;
+            next.phase = "verifying";
+            next.lastEvent = "無可用 AI 回覆，跳過綜合編撰（仍將建立空條目保留紀錄）。";
+            return next;
+          }
+          const lead = pickLeadProvider(next);
+          next.activeLead = lead;
+          next.draftSynthesized = true;
+          next.phase = "verifying";
+          next.lastEvent = `由目前可用順位第一的 AI（${lead}）綜合 ${okCount} 份回覆並抽出待查證主張。`;
+          return next;
+        }
+
+        case "VERIFY": {
+          if (!next.draftSynthesized) {
+            next.verification.wiki = "skipped";
+            next.verification.googleAiMode = "skipped";
+            next.phase = "study_guide";
+            next.lastEvent = "無草稿主張可查證 → 直接跳至持久化。";
+            return next;
+          }
+          next.verification.wiki = action.wikiOk ? "ok" : "failed";
+          next.verification.googleAiMode = action.googleOk ? "ok" : "failed";
+          if (!action.wikiOk) next.errorLogs.push({ target: "wikipedia-verify", reason: "API 錯誤" });
+          if (!action.googleOk) next.errorLogs.push({ target: "google-ai-mode", reason: "驗證碼/DOM 變動" });
+
+          next.verification.claims = [
+            { text: "貝爾不等式實驗證實非局域性（1982 / 2022 諾貝爾獎）", status: action.wikiOk ? "verified" : "unverified" },
+            { text: "可用來進行超光速傳訊（某 AI 誤述）", status: action.googleOk ? "disputed" : "unverified" }
+          ];
+          next.phase = "study_guide";
+          next.lastEvent = `二次查證完成（維基：${next.verification.wiki}，Google AI 模式：${next.verification.googleAiMode}）。`;
+          return next;
+        }
+
+        case "PERSIST": {
+          next.studyGuideReady = next.draftSynthesized;
+          const idx = next.knowledgeBase.findIndex((e) => e.title === next.seedInput);
+          const summary = next.draftSynthesized
+            ? `已合成百科 + Study Guide（SM-2 抽認卡），並連向 [[量子力學]]`
+            : next.wikiBaseline
+              ? `空條目草稿（僅含維基背景定義 + ${next.errorLogs.length} 筆錯誤紀錄）`
+              : `空條目草稿（無內容，保留 ${next.errorLogs.length} 筆錯誤紀錄供日後查閱）`;
+
+          if (idx >= 0) {
+            const old = next.knowledgeBase[idx];
+            next.snapshots.push({ title: old.title, oldSummary: old.summary });
+            next.knowledgeBase[idx] = { title: next.seedInput, summary, snapshotCount: old.snapshotCount + 1 };
+            next.lastEvent = `標題重複「${next.seedInput}」：舊版已歸檔為快照，主條目直接取代為新版。`;
+          } else {
+            next.knowledgeBase.push({ title: next.seedInput, summary, snapshotCount: 0 });
+            next.lastEvent = `已建立新條目「${next.seedInput}」並存入本機 IndexedDB（模擬）。`;
+          }
+          next.phase = "done";
+          return next;
+        }
+
+        default:
+          return next;
+      }
+    }
+
+    // =========================================================
+    // Thin UI shell
+    // =========================================================
+    const SCENARIOS = [
+      {
+        id: "happy",
+        name: "1. 正常流程（Happy Path）",
+        desc: "維基中文命中 → gemini 拆解 → 5 個 AI 全數成功 → 合成並二次查證 → 建立新條目與 [[量子力學]] 雙向連結。",
+        resetOverrides: {},
+        steps: [
+          { label: "開始 Expansion Run", action: { type: "START_RUN", seedInput: "量子糾纏" } },
+          { label: "維基背景定錨（ZH 成功）", action: { type: "WIKI_BASELINE_RESULT", ok: true, lang: "zh" } },
+          { label: "主力 AI 拆解", action: { type: "DECOMPOSE" } },
+          { label: "5 個 AI 全部回覆成功", action: { type: "COMPLETE_ALL_OK" } },
+          { label: "綜合編撰草稿", action: { type: "SYNTHESIZE" } },
+          { label: "二次查證（維基 + Google 全成功）", action: { type: "VERIFY", wikiOk: true, googleOk: true } },
+          { label: "建立 Study Guide 並存入", action: { type: "PERSIST" } }
+        ]
+      },
+      {
+        id: "fallback",
+        name: "2. 部分失敗與主力遞補",
+        desc: "gemini 在拆解階段逾時、deepseek 限流、Google AI 模式遇驗證碼 → 全程不中斷，自動遞補給 claude，底部留下簡短錯誤紀錄。",
+        resetOverrides: {},
+        steps: [
+          { label: "開始 Expansion Run", action: { type: "START_RUN", seedInput: "量子糾纏" } },
+          { label: "維基 ZH 缺頁 → 補 EN 成功", action: { type: "WIKI_BASELINE_RESULT", ok: true, lang: "en" } },
+          { label: "gemini 失敗 → 遞補 claude 拆解", action: { type: "DECOMPOSE", failedLeads: ["gemini"] } },
+          { label: "deepseek 限流跳過", action: { type: "PROVIDER_FAIL", provider: "deepseek", reason: "限流" } },
+          { label: "其餘 AI 回覆完成", action: { type: "COMPLETE_ALL_OK" } },
+          { label: "claude 綜合編撰", action: { type: "SYNTHESIZE" } },
+          { label: "查證（Google 遇驗證碼跳過）", action: { type: "VERIFY", wikiOk: true, googleOk: false } },
+          { label: "存入百科", action: { type: "PERSIST" } }
+        ]
+      },
+      {
+        id: "all-fail",
+        name: "3. 全部 5 個 AI 都失敗",
+        desc: "所有生成式 AI 皆失敗（即使連維基百科也失敗）→ 仍會建立一篇空條目並保留完整錯誤紀錄。",
+        resetOverrides: {},
+        steps: [
+          { label: "開始 Expansion Run", action: { type: "START_RUN", seedInput: "冷門新名詞" } },
+          { label: "維基背景失敗", action: { type: "WIKI_BASELINE_RESULT", ok: false, reason: "查無條目" } },
+          { label: "所有主力皆失敗 → 退回固定模板", action: { type: "DECOMPOSE", failedLeads: [...PROVIDERS] } },
+          { label: "5 個 AI 全部失敗", action: { type: "FAIL_ALL_PROVIDERS" } },
+          { label: "跳過綜合編撰", action: { type: "SYNTHESIZE" } },
+          { label: "跳過查證", action: { type: "VERIFY", wikiOk: false, googleOk: false } },
+          { label: "仍建立空條目留紀錄", action: { type: "PERSIST" } }
+        ]
+      },
+      {
+        id: "duplicate",
+        name: "4. 重複標題取代 + 快照",
+        desc: "知識庫裡已有一篇「量子糾纏」→ 跑完後舊版歸檔到快照，新版直接取代主條目。",
+        resetOverrides: {
+          knowledgeBase: [
+            { title: "量子力學", summary: "既有條目", snapshotCount: 0 },
+            { title: "量子糾纏", summary: "舊版內容（2026-10）", snapshotCount: 0 }
+          ]
+        },
+        steps: [
+          { label: "開始「量子糾纏」Run", action: { type: "START_RUN", seedInput: "量子糾纏" } },
+          { label: "維基定錨", action: { type: "WIKI_BASELINE_RESULT", ok: true, lang: "zh" } },
+          { label: "拆解", action: { type: "DECOMPOSE" } },
+          { label: "全部收集完成", action: { type: "COMPLETE_ALL_OK" } },
+          { label: "合成", action: { type: "SYNTHESIZE" } },
+          { label: "查證", action: { type: "VERIFY", wikiOk: true, googleOk: true } },
+          { label: "歸檔舊版並取代主條目", action: { type: "PERSIST" } }
+        ]
+      }
+    ];
+
+    let state = createInitialState();
+    let activeScenarioId = SCENARIOS[0].id;
+
+    function dispatch(action) {
+      state = reduceExpansion(state, action);
+      render();
+    }
+
+    function selectScenario(id) {
+      activeScenarioId = id;
+      const sc = SCENARIOS.find((s) => s.id === id);
+      dispatch({ type: "RESET", overrides: sc.resetOverrides });
+    }
+
+    function render() {
+      // Scenario tabs
+      const tabsEl = document.getElementById("scenarioTabs");
+      tabsEl.innerHTML = "";
+      for (const sc of SCENARIOS) {
+        const b = document.createElement("button");
+        b.textContent = sc.name;
+        if (sc.id === activeScenarioId) b.className = "active";
+        b.onclick = () => selectScenario(sc.id);
+        tabsEl.appendChild(b);
+      }
+
+      const sc = SCENARIOS.find((s) => s.id === activeScenarioId);
+      document.getElementById("scenarioDesc").textContent = sc.desc;
+      const stepsEl = document.getElementById("scenarioSteps");
+      stepsEl.innerHTML = "";
+      sc.steps.forEach((step, idx) => {
+        const b = document.createElement("button");
+        b.textContent = `${idx + 1}. ${step.label}`;
+        if (idx === 0 && state.phase === "idle") b.className = "primary";
+        b.onclick = () => dispatch(step.action);
+        stepsEl.appendChild(b);
+      });
+
+      // Free play buttons
+      const fp = document.getElementById("freePlayButtons");
+      const freeActions = [
+        ["重置", { type: "RESET" }],
+        [state.useDecomposition ? "切換為固定模板" : "切換為 AI 拆解", { type: "TOGGLE_DECOMPOSITION" }],
+        ["開始 Run", { type: "START_RUN", seedInput: "量子糾纏" }],
+        ["維基成功(ZH)", { type: "WIKI_BASELINE_RESULT", ok: true, lang: "zh" }],
+        ["維基失敗", { type: "WIKI_BASELINE_RESULT", ok: false }],
+        ["拆解", { type: "DECOMPOSE" }],
+        ["gemini 失敗", { type: "PROVIDER_FAIL", provider: "gemini", reason: "逾時" }],
+        ["claude 成功", { type: "PROVIDER_SUCCEED", provider: "claude" }],
+        ["全部 AI 成功", { type: "COMPLETE_ALL_OK" }],
+        ["全部 AI 失敗", { type: "FAIL_ALL_PROVIDERS" }],
+        ["合成草稿", { type: "SYNTHESIZE" }],
+        ["二次查證", { type: "VERIFY", wikiOk: true, googleOk: true }],
+        ["存入百科", { type: "PERSIST" }]
+      ];
+      fp.innerHTML = "";
+      for (const [label, action] of freeActions) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.onclick = () => dispatch(action);
+        fp.appendChild(b);
+      }
+
+      // State grid
+      document.getElementById("stateGrid").innerHTML = [
+        ["階段（phase）", state.phase],
+        ["輸入主題（Seed Input）", state.seedInput],
+        ["拆解模式", state.useDecomposition ? "兩段式 AI 拆解" : "固定模板"],
+        ["目前主力 AI（Lead Provider）", state.activeLead || "（無）"],
+        ["維基百科定錨", state.wikiBaseline ? "已取得" : "無"],
+        ["Study Guide / SM-2", state.studyGuideReady ? "已生成" : "未生成"]
+      ].map(([k, v]) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+      document.getElementById("lastEvent").textContent = state.lastEvent;
+
+      document.getElementById("subQuestions").innerHTML = state.subQuestions.length
+        ? `<ul class="list">${state.subQuestions.map((q) => `<li>${q}</li>`).join("")}</ul>`
+        : `<span class="small">（尚未產生）</span>`;
+
+      document.getElementById("providersBox").innerHTML = PROVIDERS.map((id) => {
+        const r = state.providerResults[id];
+        const cls = r.status === "ok" ? "ok" : r.status === "failed" ? "bad" : "";
+        return `<span class="pill ${cls}">${id}: ${r.status}</span>`;
+      }).join("");
+
+      document.getElementById("claimsBox").innerHTML = state.verification.claims.length
+        ? state.verification.claims.map((c) => {
+            const label = c.status === "verified" ? "✓ 已查證" : c.status === "disputed" ? "⚠ 有爭議或不符" : "? 查無來源";
+            const cls = c.status === "verified" ? "ok" : c.status === "disputed" ? "warn" : "";
+            return `<div style="margin-top:4px;font-size:13px;"><span class="pill ${cls}">${label}</span>${c.text}</div>`;
+          }).join("")
+        : `<span class="small">（尚未查證）</span>`;
+
+      document.getElementById("errorsBox").innerHTML = state.errorLogs.length
+        ? `<ul class="list">${state.errorLogs.map((e) => `<li>${e.target}：${e.reason}</li>`).join("")}</ul>`
+        : `<span class="small">（無錯誤）</span>`;
+
+      const snapText = state.snapshots.length
+        ? `<div class="small" style="margin-top:8px;">歷史快照：${state.snapshots.map((s) => `${s.title}（${s.oldSummary}）`).join("、")}</div>`
+        : "";
+      document.getElementById("kbBox").innerHTML =
+        `<ul class="list">${state.knowledgeBase.map((e) => `<li><strong>${e.title}</strong> — ${e.summary}${e.snapshotCount ? `（已有 ${e.snapshotCount} 份快照）` : ""}</li>`).join("")}</ul>${snapText}`;
+    }
+
+    render();
+  </script>
+</body>
+</html>
