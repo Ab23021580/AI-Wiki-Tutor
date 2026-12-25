@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   type Entry,
@@ -128,6 +128,29 @@ describe('IndexedDBKnowledgeStore', () => {
     });
 
     expect(await store.getSettings()).toEqual(updated);
+  });
+
+  it('notifies onEntrySaved listeners after persisting an Entry, best-effort', async () => {
+    const seen: string[] = [];
+    const unsubscribe = store.onEntrySaved(async (entry) => {
+      await Promise.resolve();
+      seen.push(entry.id);
+    });
+
+    await store.upsertEntry(makeEntry({ id: 'e-hook' }));
+    expect(seen).toEqual(['e-hook']);
+
+    unsubscribe();
+    await store.upsertEntry(makeEntry({ id: 'e-hook-2' }));
+    expect(seen).toEqual(['e-hook']);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store.onEntrySaved(() => Promise.reject(new Error('sync failed')));
+    await expect(
+      store.upsertEntry(makeEntry({ id: 'e-hook-3' })),
+    ).resolves.toBeDefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('persists expansion runs, flashcards, quiz attempts, and socratic sessions', async () => {

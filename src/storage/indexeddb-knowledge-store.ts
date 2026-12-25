@@ -54,12 +54,42 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export type EntrySavedListener = (entry: Entry) => void | Promise<void>;
+
 export class IndexedDBKnowledgeStore implements KnowledgeStore {
   private readonly dbName: string;
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private readonly entrySavedListeners = new Set<EntrySavedListener>();
 
   constructor(dbName: string = DEFAULT_DB_NAME) {
     this.dbName = dbName;
+  }
+
+  /**
+   * Registers a best-effort callback for every persisted Entry upsert. Used by
+   * the optional Markdown auto-sync in both the dashboard and service worker.
+   */
+  onEntrySaved(listener: EntrySavedListener): () => void {
+    this.entrySavedListeners.add(listener);
+    return () => {
+      this.entrySavedListeners.delete(listener);
+    };
+  }
+
+  private async notifyEntrySaved(entry: Entry): Promise<void> {
+    if (this.entrySavedListeners.size === 0) return;
+    const listeners = Array.from(this.entrySavedListeners);
+    const results = await Promise.allSettled(
+      listeners.map((listener) => Promise.resolve(listener(entry))),
+    );
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        console.warn(
+          'AI Wiki Tutor: post-save Entry listener failed.',
+          result.reason,
+        );
+      }
+    }
   }
 
   private open(): Promise<IDBDatabase> {
@@ -191,6 +221,7 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
 
     await requestToPromise(entriesStore.put(nextEntry));
     await transactionDone(tx);
+    await this.notifyEntrySaved(nextEntry);
 
     return snapshot ? { entry: nextEntry, snapshot } : { entry: nextEntry };
   }
