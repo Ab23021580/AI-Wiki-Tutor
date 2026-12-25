@@ -37,7 +37,7 @@ export interface EntrySection {
 }
 
 export interface ClaimSource {
-  source: FactCheckSourceId;
+  source: FactCheckSourceId | 'unknown';
   title: string;
   url: string;
   snippet?: string;
@@ -196,8 +196,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  enabledProviders: ['chatgpt', 'claude', 'gemini', 'deepseek', 'qwen'],
-  leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
+  enabledProviders: ['qwen', 'chatgpt', 'gemini', 'claude', 'deepseek'],
+  leadPriority: ['qwen', 'chatgpt', 'gemini', 'claude', 'deepseek'],
   useDecomposition: true,
   outputLanguage: 'zh-TW',
   providerTimeoutMs: 90_000,
@@ -218,7 +218,31 @@ export type RuntimeMessage =
     }
   | { type: 'GET_SETTINGS' }
   | { type: 'SAVE_SETTINGS'; payload: Partial<Settings> }
-  | { type: 'ENTRY_SAVED'; payload: { entryId: string } };
+  | { type: 'ENTRY_SAVED'; payload: { entryId: string } }
+  | {
+      type: 'EXPANSION_PHASE';
+      payload: {
+        runId: string;
+        phase:
+          | 'idle'
+          | 'grounding'
+          | 'decomposing'
+          | 'collecting'
+          | 'synthesizing'
+          | 'verifying'
+          | 'study_guide'
+          | 'done';
+        detail?: string;
+      };
+    }
+  | {
+      type: 'EXPANSION_COMPLETED';
+      payload: { runId: string; entryId: string };
+    }
+  | {
+      type: 'EXPANSION_FAILED';
+      payload: { runId: string; error: string };
+    };
 
 export type SubmitSeedInputResponse = {
   ok: true;

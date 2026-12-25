@@ -7,6 +7,14 @@ import {
 } from '../settings';
 
 describe('provider settings', () => {
+  it('defaults the primary Lead order to Qwen, ChatGPT, and Gemini', () => {
+    expect(DEFAULT_SETTINGS.leadPriority.slice(0, 3)).toEqual([
+      'qwen',
+      'chatgpt',
+      'gemini',
+    ]);
+  });
+
   it('keeps a newly enabled Provider in the Lead fallback chain', () => {
     const settings = {
       ...DEFAULT_SETTINGS,

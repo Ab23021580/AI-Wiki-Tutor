@@ -68,6 +68,39 @@ describe('IndexedDBKnowledgeStore', () => {
     expect(list.map((e) => e.id)).toEqual(['e-new', 'e-mid', 'e-old']);
   });
 
+  it('normalizes legacy Entries on read so missing arrays or claim sources cannot crash the Dashboard', async () => {
+    const legacy = {
+      id: 'e-legacy',
+      title: 'Legacy Entry',
+      slug: 'legacy-entry',
+      summary: 'Old summary',
+      sections: [],
+      links: [],
+      consensus: '',
+      differences: '',
+      contradictions: [],
+      claims: [{ claim: 'Old claim without sources', providerId: 'gemini' }],
+      rawResponses: [],
+      updatedAt: 100,
+      latestRunId: 'run-legacy',
+    };
+    await store.upsertEntry(legacy as unknown as Entry);
+
+    const byId = await store.getEntryById('e-legacy');
+    expect(byId?.tags).toEqual([]);
+    expect(byId?.subQuestions).toEqual([]);
+    expect(byId?.errorLogs).toEqual([]);
+    expect(byId?.claims[0]).toMatchObject({
+      claim: 'Old claim without sources',
+      status: 'unverified',
+      sources: [],
+    });
+
+    const list = await store.listEntries();
+    expect(list[0]?.errorLogs).toEqual([]);
+    expect(list[0]?.claims[0]?.sources).toEqual([]);
+  });
+
   it('archives previous entry as a snapshot when upserting an exact duplicate title', async () => {
     const first = makeEntry({
       id: 'e-dup',
@@ -128,6 +161,18 @@ describe('IndexedDBKnowledgeStore', () => {
     });
 
     expect(await store.getSettings()).toEqual(updated);
+  });
+
+  it('preserves an explicitly configured Lead order', async () => {
+    await store.saveSettings({
+      leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
+    });
+
+    expect((await store.getSettings()).leadPriority.slice(0, 3)).toEqual([
+      'gemini',
+      'claude',
+      'chatgpt',
+    ]);
   });
 
   it('notifies onEntrySaved listeners after persisting an Entry, best-effort', async () => {

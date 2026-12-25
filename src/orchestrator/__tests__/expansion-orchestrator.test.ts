@@ -250,6 +250,9 @@ describe('ExpansionOrchestrator', () => {
       googleAiModeAdapter: googleAiMode,
       now: () => 1_700_000_000_000,
     });
+    await store.saveSettings({
+      leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
+    });
 
     const result = await orchestrator.run({
       seedInput: '量子糾纏',
@@ -307,6 +310,9 @@ describe('ExpansionOrchestrator', () => {
       knowledgeStore: store,
       wikipediaClient: makeFakeWikipedia(),
       providers,
+    });
+    await store.saveSettings({
+      leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
     });
 
     const result = await orchestrator.run({
@@ -401,6 +407,9 @@ describe('ExpansionOrchestrator', () => {
       knowledgeStore: store,
       wikipediaClient: makeFakeWikipedia(),
       providers,
+    });
+    await store.saveSettings({
+      leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
     });
 
     const result = await orchestrator.run({
@@ -671,6 +680,9 @@ describe('ExpansionOrchestrator', () => {
       knowledgeStore: store,
       wikipediaClient: makeFakeWikipedia(),
       providers,
+    });
+    await store.saveSettings({
+      leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
     });
 
     const result = await orchestrator.run({

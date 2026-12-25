@@ -8,6 +8,7 @@ import {
   type Settings,
   type SocraticSession,
 } from '../domain/types';
+import { normalizeEntry } from '../domain/entry-normalization';
 import {
   serializeEntrySnapshotMarkdown,
   type KnowledgeStore,
@@ -161,7 +162,9 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
       tx.objectStore(STORES.entries).getAll(),
     );
     await transactionDone(tx);
-    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+    return items
+      .map((item) => normalizeEntry(item))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   async getEntryById(id: string): Promise<Entry | undefined> {
@@ -171,7 +174,7 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
       tx.objectStore(STORES.entries).get(id),
     );
     await transactionDone(tx);
-    return item;
+    return item ? normalizeEntry(item) : undefined;
   }
 
   async getEntryByExactTitle(title: string): Promise<Entry | undefined> {
@@ -180,10 +183,11 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
     const index = tx.objectStore(STORES.entries).index('by_title');
     const item = await requestToPromise<Entry | undefined>(index.get(title));
     await transactionDone(tx);
-    return item;
+    return item ? normalizeEntry(item) : undefined;
   }
 
-  async upsertEntry(entry: Entry): Promise<UpsertEntryResult> {
+  async upsertEntry(rawEntry: Entry): Promise<UpsertEntryResult> {
+    const entry = normalizeEntry(rawEntry);
     const db = await this.open();
     const tx = db.transaction(
       [STORES.entries, STORES.entrySnapshots],
@@ -192,14 +196,20 @@ export class IndexedDBKnowledgeStore implements KnowledgeStore {
     const entriesStore = tx.objectStore(STORES.entries);
     const snapshotsStore = tx.objectStore(STORES.entrySnapshots);
 
-    const existingById = await requestToPromise<Entry | undefined>(
+    const existingByIdRaw = await requestToPromise<Entry | undefined>(
       entriesStore.get(entry.id),
     );
+    const existingById = existingByIdRaw
+      ? normalizeEntry(existingByIdRaw)
+      : undefined;
+    const existingByTitleRaw = existingById
+      ? undefined
+      : await requestToPromise<Entry | undefined>(
+          entriesStore.index('by_title').get(entry.title),
+        );
     const existingEntry =
       existingById ??
-      (await requestToPromise<Entry | undefined>(
-        entriesStore.index('by_title').get(entry.title),
-      ));
+      (existingByTitleRaw ? normalizeEntry(existingByTitleRaw) : undefined);
 
     let snapshot: EntrySnapshot | undefined;
     let nextEntry: Entry = entry;

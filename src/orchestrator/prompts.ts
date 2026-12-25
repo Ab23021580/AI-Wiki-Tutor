@@ -100,6 +100,11 @@ export function buildSynthesisPrompt(
   return [
     `You are synthesizing multiple AI responses into a single structured encyclopedia entry.`,
     languageInstruction(outputLanguage),
+    `Write for human learning: use precise plain language, short paragraphs, explicit definitions, and a clear learning sequence.`,
+    `Remove duplicate ideas, UI noise, greetings, and unsupported speculation. Keep only evidence supported by the collected responses or clearly label uncertainty.`,
+    `Prefer 4-8 substantive sections; each section should have one main idea, one concrete example or caveat, and specific terminology.`,
+    `Do not present Provider disagreement as fact. Separate consensus, differences, contradictions, and unverified claims explicitly.`,
+    `The summary must be self-contained in 2-4 sentences and answer: what it is, why it matters, and which limitation or caveat the reader should know.`,
     `Topic: ${seedInput}`,
     `Sub-questions:\n${questionsBlock}`,
     `Existing Knowledge Base titles (link naturally with [[Title]] where relevant): ${titlesBlock}`,
@@ -577,7 +582,7 @@ export function parseVerificationResponse(
     const obj = parsed as Record<string, unknown>;
     const sources: ClaimSource[] = Array.isArray(obj.sources)
       ? obj.sources
-          .map((item) => {
+          .map((item): ClaimSource | null => {
             if (!item || typeof item !== 'object') return null;
             const s = item as Record<string, unknown>;
             const url = typeof s.url === 'string' ? s.url.trim() : '';
@@ -588,7 +593,13 @@ export function parseVerificationResponse(
               typeof s.snippet === 'string' && s.snippet.trim()
                 ? s.snippet.trim()
                 : undefined;
-            return { source: sourceId, title, url, ...(snippet ? { snippet } : {}) };
+            const source: ClaimSource = {
+              source: sourceId,
+              title,
+              url,
+              ...(snippet ? { snippet } : {}),
+            };
+            return source;
           })
           .filter((item): item is ClaimSource => item !== null)
       : [];

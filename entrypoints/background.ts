@@ -64,11 +64,26 @@ export default defineBackground(() => {
           seedInput,
           useDecomposition: message.payload.useDecomposition,
           outputLanguage: message.payload.outputLanguage,
+          onPhaseChange: (phase, detail) => {
+            void browser.runtime.sendMessage({
+              type: 'EXPANSION_PHASE',
+              payload: { runId, phase, detail },
+            } as RuntimeMessage).catch(() => {});
+          },
         })
         .then(({ entry }) => {
+          void browser.runtime.sendMessage({
+            type: 'EXPANSION_COMPLETED',
+            payload: { runId, entryId: entry.id },
+          } as RuntimeMessage).catch(() => {});
           notifyEntrySaved(entry.id);
         })
         .catch((err: unknown) => {
+          const error = err instanceof Error ? err.message : String(err);
+          void browser.runtime.sendMessage({
+            type: 'EXPANSION_FAILED',
+            payload: { runId, error },
+          } as RuntimeMessage).catch(() => {});
           console.error('AI Wiki Tutor expansion run failed:', err);
         });
       return false;

@@ -61,10 +61,16 @@ export async function runDomPromptInPage(
     return rect.width > 0 && rect.height > 0;
   };
 
-  const queryFirstVisible = (selectors: string[]): HTMLElement | null => {
+  const queryFirstVisible = (
+    selectors: string[],
+    predicate?: (el: HTMLElement) => boolean,
+  ): HTMLElement | null => {
     for (const selector of selectors) {
       const nodes = Array.from(document.querySelectorAll(selector));
-      const match = nodes.find((node) => isVisible(node));
+      const match = nodes.find(
+        (node) =>
+          isVisible(node) && (predicate === undefined || predicate(node)),
+      );
       if (match instanceof HTMLElement) return match;
     }
     return null;
@@ -73,7 +79,7 @@ export async function runDomPromptInPage(
   const queryAllMatching = (selectors: string[]): HTMLElement[] => {
     for (const selector of selectors) {
       const nodes = Array.from(document.querySelectorAll(selector)).filter(
-        (node): node is HTMLElement => node instanceof HTMLElement,
+        (node): node is HTMLElement => isVisible(node),
       );
       if (nodes.length > 0) return nodes;
     }
@@ -176,7 +182,26 @@ export async function runDomPromptInPage(
   const isButtonEnabled = (el: HTMLElement): boolean => {
     if (el instanceof HTMLButtonElement && el.disabled) return false;
     if (el.getAttribute('aria-disabled') === 'true') return false;
+    if (el.classList.contains('disabled')) return false;
     return true;
+  };
+
+  const findEnabledSendButton = (): HTMLElement | null =>
+    queryFirstVisible(args.sendButtonSelectors, isButtonEnabled);
+
+  const pressEnter = (el: HTMLElement): void => {
+    for (const type of ['keydown', 'keyup']) {
+      el.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: 'Enter',
+          code: 'Enter',
+          keyCode: 13,
+          which: 13,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
   };
 
   const deadline = Date.now() + args.timeoutMs;
@@ -236,30 +261,19 @@ export async function runDomPromptInPage(
   setInputValue(inputEl, args.prompt);
   await sleep(250);
 
-  const sendBtn = queryFirstVisible(args.sendButtonSelectors);
-  if (sendBtn && isButtonEnabled(sendBtn)) {
+  // Some React SPAs render the send button or enable it only after their
+  // controlled input state updates; wait briefly before falling back to a
+  // synthetic Enter key.
+  let sendBtn: HTMLElement | null = null;
+  const sendLookupDeadline = Math.min(deadline, Date.now() + 900);
+  while (!sendBtn && Date.now() < sendLookupDeadline) {
+    sendBtn = findEnabledSendButton();
+    if (!sendBtn) await sleep(150);
+  }
+  if (sendBtn) {
     sendBtn.click();
   } else {
-    inputEl.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Enter',
-        code: 'Enter',
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    inputEl.dispatchEvent(
-      new KeyboardEvent('keyup', {
-        key: 'Enter',
-        code: 'Enter',
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    pressEnter(inputEl);
   }
 
   // 6. Wait for streaming completion:
@@ -299,31 +313,14 @@ export async function runDomPromptInPage(
         inputEl instanceof HTMLTextAreaElement || inputEl instanceof HTMLInputElement
           ? inputEl.value.trim()
           : inputEl.innerText.trim();
-      if (inputValue === args.prompt.trim()) {
-        const retrySendBtn = queryFirstVisible(args.sendButtonSelectors);
-        if (retrySendBtn && isButtonEnabled(retrySendBtn)) {
+      const normalizedInput = inputValue.replace(/\s+/g, ' ');
+      const normalizedPrompt = args.prompt.replace(/\s+/g, ' ').trim();
+      if (normalizedInput === normalizedPrompt) {
+        const retrySendBtn = findEnabledSendButton();
+        if (retrySendBtn) {
           retrySendBtn.click();
         } else {
-          inputEl.dispatchEvent(
-            new KeyboardEvent('keydown', {
-              key: 'Enter',
-              code: 'Enter',
-              keyCode: 13,
-              which: 13,
-              bubbles: true,
-              cancelable: true,
-            }),
-          );
-          inputEl.dispatchEvent(
-            new KeyboardEvent('keyup', {
-              key: 'Enter',
-              code: 'Enter',
-              keyCode: 13,
-              which: 13,
-              bubbles: true,
-              cancelable: true,
-            }),
-          );
+          pressEnter(inputEl);
         }
         retriedSubmit = true;
       }

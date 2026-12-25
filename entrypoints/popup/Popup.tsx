@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { browser } from 'wxt/browser';
 import {
   AlertCircle,
   BookOpen,
@@ -12,8 +13,10 @@ import {
 import {
   DEFAULT_SETTINGS,
   type OutputLanguage,
+  type RuntimeMessage,
   type SettingsResponse,
 } from '../../src/domain/types';
+import { formatInteractionStatus } from '../../src/domain/interaction-status';
 
 export function Popup() {
   const [seedInput, setSeedInput] = useState('');
@@ -24,11 +27,14 @@ export function Popup() {
     DEFAULT_SETTINGS.outputLanguage,
   );
   const [submitting, setSubmitting] = useState(false);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [notice, setNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
   } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const isZh = outputLanguage === 'zh-TW';
 
   useEffect(() => {
     textareaRef.current?.focus();
@@ -48,7 +54,47 @@ export function Popup() {
       });
   }, []);
 
-  const isZh = outputLanguage === 'zh-TW';
+  useEffect(() => {
+    const onMessage = (raw: unknown) => {
+      const message = raw as RuntimeMessage | undefined;
+      if (!message || typeof message !== 'object') return false;
+
+      if (message.type === 'EXPANSION_PHASE') {
+        if (!activeRunId || message.payload.runId !== activeRunId) return false;
+        setProgress(
+          formatInteractionStatus(
+            message.payload.phase,
+            message.payload.detail,
+            outputLanguage,
+          ),
+        );
+      } else if (message.type === 'EXPANSION_COMPLETED') {
+        if (!activeRunId || message.payload.runId !== activeRunId) return false;
+        setSubmitting(false);
+        setActiveRunId(null);
+        setProgress(null);
+        setNotice({
+          kind: 'success',
+          text: isZh
+            ? '條目已完成並已放入知識庫。'
+            : 'The Entry is complete and has been added to the Knowledge Base.',
+        });
+      } else if (message.type === 'EXPANSION_FAILED') {
+        if (!activeRunId || message.payload.runId !== activeRunId) return false;
+        setSubmitting(false);
+        setActiveRunId(null);
+        setProgress(null);
+        setNotice({
+          kind: 'error',
+          text: `${isZh ? '擴寫失敗：' : 'Expansion failed: '}${message.payload.error}`,
+        });
+      }
+      return false;
+    };
+
+    browser.runtime.onMessage.addListener(onMessage);
+    return () => browser.runtime.onMessage.removeListener(onMessage);
+  }, [activeRunId, isZh, outputLanguage]);
 
   async function toggleDecomposition() {
     const next = !useDecomposition;
@@ -83,16 +129,16 @@ export function Popup() {
           useDecomposition,
           outputLanguage,
         },
-      })) as { ok: boolean; error?: string } | undefined;
+      })) as { ok: boolean; runId?: string; error?: string } | undefined;
 
       if (res?.ok) {
         setSeedInput('');
-        setNotice({
-          kind: 'success',
-          text: isZh
-            ? '已於背景靜默送出，完成後會自動出現在知識庫最上方。'
-            : 'Submitted silently. The Entry will appear at the top of Knowledge Base.',
-        });
+        if (res.runId) setActiveRunId(res.runId);
+        setProgress(
+          isZh
+            ? '已送出，正在準備擴寫'
+            : 'Submitted. Preparing the expansion',
+        );
       } else {
         setNotice({
           kind: 'error',
@@ -118,8 +164,31 @@ export function Popup() {
 
   async function openDashboard() {
     const url = browser.runtime.getURL('/dashboard.html');
-    await browser.tabs.create({ url });
-    window.close();
+    try {
+      await browser.tabs.create({ url, active: true });
+      window.close();
+    } catch (tabError) {
+      console.warn('AI Wiki Tutor: tabs.create failed while opening dashboard', tabError);
+      let opened: Window | null = null;
+      try {
+        opened = window.open(url, '_blank');
+      } catch (openError) {
+        console.warn('AI Wiki Tutor: window.open fallback failed', openError);
+      }
+      if (opened) {
+        try {
+          opened.opener = null;
+        } catch {
+          // Cross-origin opener cleanup is best-effort.
+        }
+        window.close();
+        return;
+      }
+      setNotice({
+        kind: 'error',
+        text: isZh ? '無法開啟知識庫，請重新載入擴充功能後再試。' : 'Could not open the Knowledge Base. Reload the extension and try again.',
+      });
+    }
   }
 
   return (
@@ -224,6 +293,17 @@ export function Popup() {
           {isZh ? 'Ctrl / ⌘ + Enter 快速送出' : 'Ctrl / ⌘ + Enter to submit'}
         </p>
       </form>
+
+      {progress && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px] leading-relaxed text-indigo-800"
+        >
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          <span>{progress}</span>
+        </div>
+      )}
 
       {notice && (
         <p

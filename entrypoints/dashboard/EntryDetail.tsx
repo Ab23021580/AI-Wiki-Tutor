@@ -82,53 +82,90 @@ export function EntryDetail({
   onEntryUpdated,
 }: EntryDetailProps) {
   const isZh = outputLanguage === 'zh-TW';
+  const readableCharacters =
+    entry.summary.length +
+    entry.sections.reduce((total, section) => total + section.content.length, 0);
+  const readingMinutes = Math.max(
+    1,
+    Math.ceil(readableCharacters / (isZh ? 500 : 900)),
+  );
+  const verifiedCount = entry.claims.filter(
+    (claim) => claim.status === 'verified',
+  ).length;
+  const disputedCount = entry.claims.filter(
+    (claim) => claim.status === 'disputed',
+  ).length;
+  const unverifiedCount = entry.claims.filter(
+    (claim) => claim.status === 'unverified',
+  ).length;
 
   return (
     <article className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col gap-6">
-      <header className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words">
-            {entry.title}
-          </h1>
+      <header className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
+        <div className="h-1.5 bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
+        <div className="px-5 py-5 sm:px-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-600">
+                {isZh ? '知識條目' : 'Knowledge Entry'}
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 break-words">
+                {entry.title}
+              </h1>
+            </div>
           <button
             type="button"
             onClick={() => onDelete(entry.id)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer shrink-0"
           >
             <Trash2 className="h-3.5 w-3.5" />
             {isZh ? '刪除' : 'Delete'}
           </button>
-        </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1">
-            <Clock className="h-3.5 w-3.5" />
-            {new Date(entry.updatedAt).toLocaleString()}
-          </span>
-          {entry.activeLead && (
-            <>
-              <span className="text-slate-300">•</span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
+              <Clock className="h-3.5 w-3.5" />
+              {isZh ? `約 ${readingMinutes} 分鐘閱讀` : `${readingMinutes} min read`}
+            </span>
+            {entry.activeLead && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700">
                 {isZh ? '實際 Lead' : 'Active Lead'}: {PROVIDER_LABELS[entry.activeLead]}
               </span>
-            </>
-          )}
-          <span className="text-slate-300">•</span>
-          <span className="font-mono text-[11px]">{entry.latestRunId}</span>
-        </div>
+            )}
+          </div>
 
-        {entry.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {entry.tags.map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full bg-indigo-50 border border-indigo-100 px-2.5 py-0.5 text-xs font-medium text-indigo-700"
+          {entry.tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {entry.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-violet-100 bg-violet-50 px-2.5 py-1 text-[11px] font-medium text-violet-700"
+                >
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            {[
+              ['verified', verifiedCount, '已查證', 'text-emerald-700', 'bg-emerald-50'],
+              ['disputed', disputedCount, '有爭議', 'text-amber-700', 'bg-amber-50'],
+              ['unverified', unverifiedCount, '待查證', 'text-slate-600', 'bg-slate-100'],
+            ].map(([key, count, label, textClass, bgClass]) => (
+              <div
+                key={String(key)}
+                className={`rounded-xl ${bgClass} px-3 py-2.5`}
               >
-                #{tag}
-              </span>
+                <p className={`text-lg font-bold ${textClass}`}>{count}</p>
+                <p className="text-[10px] font-medium text-slate-500">
+                  {isZh ? label : key === 'verified' ? 'Verified' : key === 'disputed' ? 'Disputed' : 'Unverified'}
+                </p>
+              </div>
             ))}
           </div>
-        )}
+        </div>
       </header>
 
       <nav
@@ -225,11 +262,13 @@ export function EntryDetail({
       </section>
 
       {/* Summary */}
-      <section id="entry-summary" className="scroll-mt-16 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h2 className="text-sm font-semibold text-slate-900 mb-2">
-          {isZh ? '摘要 (Summary)' : 'Summary'}
-        </h2>
-        <p className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
+      <section id="entry-summary" className="scroll-mt-16 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">
+            {isZh ? '核心摘要' : 'Core Summary'}
+          </h2>
+        </div>
+        <p className="px-5 py-5 text-[15px] leading-7 text-slate-700 whitespace-pre-wrap">
           {entry.summary || (isZh ? '尚無摘要內容。' : 'No summary yet.')}
         </p>
         {entry.grounding && (
@@ -277,12 +316,17 @@ export function EntryDetail({
           {entry.sections.map((section, idx) => (
             <div
               key={`${section.heading}-${idx}`}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+              className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition hover:border-indigo-200 hover:shadow-sm"
             >
-              <h2 className="text-base font-semibold text-slate-900 mb-2">
-                {section.heading}
-              </h2>
-              <p className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
+              <div className="mb-3 flex items-center gap-2.5">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-[11px] font-bold text-indigo-700">
+                  {idx + 1}
+                </span>
+                <h2 className="text-base font-semibold text-slate-900">
+                  {section.heading}
+                </h2>
+              </div>
+              <p className="text-[14px] leading-7 text-slate-700 whitespace-pre-wrap">
                 {section.content}
               </p>
             </div>
