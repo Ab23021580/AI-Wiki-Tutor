@@ -131,7 +131,8 @@ export function buildVerificationPrompt(
   outputLanguage: OutputLanguage,
 ): string {
   return [
-    `Fact-check the following claim using reliable, verifiable sources.`,
+    `Fact-check the following claim (this may be a contradiction, a key figure, a date, or another specific claim) using reliable, verifiable sources.`,
+    `Check any dates, numbers, and named entities carefully against the sources.`,
     languageInstruction(outputLanguage),
     `Claim: ${claimText}`,
     `Classify the verdict as one of: "verified", "disputed", or "unverified".`,

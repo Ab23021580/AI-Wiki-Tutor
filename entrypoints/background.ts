@@ -1,6 +1,9 @@
 import type { RuntimeMessage, Settings } from '../src/domain/types';
 import { ExpansionOrchestrator } from '../src/orchestrator/expansion-orchestrator';
-import { createProviderRegistry } from '../src/providers/provider-registry';
+import {
+  createGoogleAiModeFactCheckAdapter,
+  createProviderRegistry,
+} from '../src/providers/provider-registry';
 import { createTabManager } from '../src/providers/tab-manager';
 import { createWikipediaClient } from '../src/services/wikipedia-client';
 import { defaultKnowledgeStore } from '../src/storage/indexeddb-knowledge-store';
@@ -12,6 +15,7 @@ function createOrchestrator(): ExpansionOrchestrator {
     knowledgeStore: defaultKnowledgeStore,
     wikipediaClient: createWikipediaClient(),
     providers,
+    googleAiModeAdapter: createGoogleAiModeFactCheckAdapter(tabManager),
   });
 }
 

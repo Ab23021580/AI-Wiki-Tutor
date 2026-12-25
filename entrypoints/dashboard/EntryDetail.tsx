@@ -199,9 +199,12 @@ export function EntryDetail({
               {isZh ? '未發現矛盾。' : 'No contradictions recorded.'}
             </p>
           ) : (
-            <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">
+            <ul className="space-y-2 text-xs text-slate-700">
               {entry.contradictions.map((c, i) => (
-                <li key={i}>{c}</li>
+                <li key={i} className="flex flex-wrap items-start gap-2">
+                  <VerificationBadge status="disputed" isZh={isZh} />
+                  <span className="flex-1 leading-relaxed">{c}</span>
+                </li>
               ))}
             </ul>
           )}
@@ -234,9 +237,17 @@ export function EntryDetail({
                 className="rounded-lg border border-slate-200 p-3 flex flex-col gap-2"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <p className="text-xs leading-relaxed text-slate-800">
-                    {claim.claim}
-                  </p>
+                  <div className="flex flex-col gap-1">
+                    <p className="text-xs leading-relaxed text-slate-800">
+                      {claim.claim}
+                    </p>
+                    {claim.providerId && (
+                      <span className="text-[10px] text-slate-400">
+                        {isZh ? '原始主張來自：' : 'Original claim from: '}
+                        {PROVIDER_LABELS[claim.providerId] ?? claim.providerId}
+                      </span>
+                    )}
+                  </div>
                   <VerificationBadge status={claim.status} isZh={isZh} />
                 </div>
                 {claim.note && (
