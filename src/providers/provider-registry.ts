@@ -1,9 +1,14 @@
 import type { ProviderId } from '../domain/types';
 import { createChatGptAdapter } from './chatgpt';
 import { createClaudeAdapter } from './claude';
+import { createDeepSeekAdapter } from './deepseek';
 import { createGeminiAdapter } from './gemini';
+import {
+  createGoogleAiModeAdapter,
+} from './google-ai-mode';
+import type { FactCheckAdapter, ProviderAdapter } from './provider-adapter';
+import { createQwenAdapter } from './qwen';
 import type { PromptTabExecutor } from './site-adapter';
-import type { ProviderAdapter } from './provider-adapter';
 
 export type { PromptTabExecutor } from './site-adapter';
 
@@ -15,13 +20,15 @@ export interface ProviderRegistryEntry {
 }
 
 /**
- * Per-site adapter factories. Ticket 04 registers the first three generative
- * providers; later tickets append DeepSeek, Qwen, and Google AI Mode.
+ * Per-site adapter factories. Each Provider lives in its own isolated module
+ * owning its URL match, launch URL, and DOM selectors.
  */
 export const DEFAULT_PROVIDER_FACTORIES: readonly ProviderRegistryEntry[] = [
   { id: 'chatgpt', create: createChatGptAdapter },
   { id: 'claude', create: createClaudeAdapter },
   { id: 'gemini', create: createGeminiAdapter },
+  { id: 'deepseek', create: createDeepSeekAdapter },
+  { id: 'qwen', create: createQwenAdapter },
 ];
 
 export function createProviderRegistry(
@@ -33,4 +40,10 @@ export function createProviderRegistry(
     registry[entry.id] = entry.create(executor);
   }
   return registry;
+}
+
+export function createGoogleAiModeFactCheckAdapter(
+  executor: PromptTabExecutor,
+): FactCheckAdapter {
+  return createGoogleAiModeAdapter(executor);
 }

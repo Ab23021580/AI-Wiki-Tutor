@@ -6,7 +6,10 @@ import {
 } from '../provider-registry';
 import { CHATGPT_SITE } from '../chatgpt';
 import { CLAUDE_SITE } from '../claude';
+import { DEEPSEEK_SITE } from '../deepseek';
 import { GEMINI_SITE } from '../gemini';
+import { QWEN_SITE } from '../qwen';
+import { createGoogleAiModeFactCheckAdapter } from '../provider-registry';
 import type { PromptResult } from '../provider-adapter';
 
 function createFakeExecutor(
@@ -24,17 +27,27 @@ function createFakeExecutor(
 }
 
 describe('Provider registry', () => {
-  it('registers isolated adapters for ChatGPT, Claude, and Gemini', () => {
+  it('registers isolated adapters for all five Providers', () => {
     const { executor } = createFakeExecutor();
     const registry = createProviderRegistry(executor);
 
-    expect(Object.keys(registry).sort()).toEqual(['chatgpt', 'claude', 'gemini']);
+    expect(Object.keys(registry).sort()).toEqual([
+      'chatgpt',
+      'claude',
+      'deepseek',
+      'gemini',
+      'qwen',
+    ]);
     expect(registry.chatgpt?.id).toBe('chatgpt');
     expect(registry.claude?.id).toBe('claude');
     expect(registry.gemini?.id).toBe('gemini');
+    expect(registry.deepseek?.id).toBe('deepseek');
+    expect(registry.qwen?.id).toBe('qwen');
     expect(registry.chatgpt?.matchUrl).toBe(CHATGPT_SITE.matchUrl);
     expect(registry.claude?.matchUrl).toBe(CLAUDE_SITE.matchUrl);
     expect(registry.gemini?.matchUrl).toBe(GEMINI_SITE.matchUrl);
+    expect(registry.deepseek?.matchUrl).toBe(DEEPSEEK_SITE.matchUrl);
+    expect(registry.qwen?.matchUrl).toBe(QWEN_SITE.matchUrl);
   });
 
   it('each site owns distinct selectors while delegating through TabManager', async () => {
@@ -110,5 +123,57 @@ describe('Provider registry', () => {
         timestamp: 123,
       },
     });
+  });
+
+  it('routes DeepSeek and Qwen through their isolated adapters', async () => {
+    const { executor, calls } = createFakeExecutor();
+    const registry = createProviderRegistry(executor);
+
+    await registry.deepseek!.sendPromptAndCollectResponse('deepseek prompt', {
+      timeoutMs: 4_000,
+      tabMode: 'reuse_existing',
+    });
+    await registry.qwen!.sendPromptAndCollectResponse('qwen prompt', {
+      timeoutMs: 6_000,
+      tabMode: 'temp_background',
+    });
+
+    expect(calls[0]).toMatchObject({
+      targetId: 'deepseek',
+      prompt: 'deepseek prompt',
+      matchUrl: DEEPSEEK_SITE.matchUrl,
+      launchUrl: DEEPSEEK_SITE.launchUrl,
+      tabMode: 'reuse_existing',
+    });
+    expect(calls[1]).toMatchObject({
+      targetId: 'qwen',
+      prompt: 'qwen prompt',
+      matchUrl: QWEN_SITE.matchUrl,
+      launchUrl: QWEN_SITE.launchUrl,
+      tabMode: 'temp_background',
+    });
+  });
+
+  it('Google AI Mode fact-check adapter always uses temp background tabs', async () => {
+    const { executor, calls } = createFakeExecutor();
+    const adapter = createGoogleAiModeFactCheckAdapter(executor);
+
+    expect(adapter.id).toBe('google_ai_mode');
+    expect(adapter.label).toBe('Google AI Mode');
+
+    const res = await adapter.sendPromptAndCollectResponse('verify this claim', {
+      timeoutMs: 8_000,
+      tabMode: 'reuse_existing',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      targetId: 'google_ai_mode',
+      tabMode: 'temp_background',
+      prompt: 'verify this claim',
+      timeoutMs: 8_000,
+    });
+    expect(calls[0]?.matchUrl).toBe('https://www.google.com/search*');
   });
 });
