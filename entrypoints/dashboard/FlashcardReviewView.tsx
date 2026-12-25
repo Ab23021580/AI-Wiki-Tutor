@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, RotateCcw } from 'lucide-react';
+import { Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import type { Entry, Flashcard } from '../../src/domain/types';
 import { defaultKnowledgeStore } from '../../src/storage/indexeddb-knowledge-store';
 import { isFlashcardDue, reviewFlashcard, type Sm2Quality } from '../../src/study/sm2';
@@ -62,8 +62,35 @@ export function FlashcardReviewView({
     setIndex((prev) => Math.min(prev, Math.max(0, dueCards.length - 2)));
   }
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!current) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+        return;
+      }
+      if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        const quality = RATINGS[Number(e.key) - 1]?.quality;
+        if (quality !== undefined) void handleRate(quality);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   return (
-    <div className="mx-auto max-w-3xl px-8 py-8 flex flex-col gap-6">
+    <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col gap-6">
       <header className="border-b border-slate-200 pb-4 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -77,10 +104,15 @@ export function FlashcardReviewView({
         </div>
         <button
           type="button"
+          disabled={loading}
           onClick={() => void loadCards()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition cursor-pointer"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
+          {loading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
           {isZh ? '重新載入' : 'Reload'}
         </button>
       </header>
@@ -150,8 +182,8 @@ export function FlashcardReviewView({
           </div>
           <p className="text-center text-[11px] text-slate-400">
             {isZh
-              ? '依 SM-2 評分更新間隔、熟練度與下次到期時間，並儲存至 IndexedDB。'
-              : 'Ratings update interval, ease factor, and next due date via SM-2, persisted to IndexedDB.'}
+              ? '點擊卡片或按 Space 翻面；翻面後可按 1–4 評分（依 SM-2 更新下次到期時間）。'
+              : 'Click or press Space to flip; press 1–4 to rate (SM-2 updates the next due date).'}
           </p>
         </div>
       )}

@@ -84,10 +84,10 @@ export function EntryDetail({
   const isZh = outputLanguage === 'zh-TW';
 
   return (
-    <article className="mx-auto max-w-4xl px-8 py-8 flex flex-col gap-6">
+    <article className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col gap-6">
       <header className="border-b border-slate-200 pb-5 flex flex-col gap-3">
         <div className="flex items-start justify-between gap-4">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words">
             {entry.title}
           </h1>
           <button
@@ -150,6 +150,25 @@ export function EntryDetail({
           </div>
         )}
       </section>
+
+      {/* Decomposition Sub-questions */}
+      {entry.subQuestions.length > 0 && (
+        <details className="group rounded-xl border border-slate-200 bg-white px-5 py-3.5 shadow-xs">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-900">
+            <span>
+              {isZh
+                ? `拆解子問題 (${entry.subQuestions.length})`
+                : `Sub-questions (${entry.subQuestions.length})`}
+            </span>
+            <ChevronRight className="h-4 w-4 text-slate-400 transition group-open:rotate-90" />
+          </summary>
+          <ol className="mt-3 flex list-decimal flex-col gap-1.5 pl-5 text-xs leading-relaxed text-slate-600">
+            {entry.subQuestions.map((question, i) => (
+              <li key={`${question}-${i}`}>{question}</li>
+            ))}
+          </ol>
+        </details>
+      )}
 
       {/* Sections */}
       {entry.sections.length > 0 && (
@@ -336,7 +355,7 @@ export function EntryDetail({
             {entry.rawResponses.map((resp, idx) => (
               <details
                 key={`${resp.providerId}-${idx}`}
-                className="group rounded-lg border border-slate-200 bg-slate-50"
+                className="group rounded-lg border border-slate-200 bg-slate-50 transition hover:border-slate-300"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2 text-xs font-medium text-slate-800">
                   <span className="inline-flex items-center gap-1.5">
@@ -375,7 +394,7 @@ export function EntryDetail({
             {snapshots.map((snap) => (
               <details
                 key={snap.id}
-                className="group rounded-lg border border-slate-200 bg-slate-50"
+                className="group rounded-lg border border-slate-200 bg-slate-50 transition hover:border-slate-300"
               >
                 <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2 text-xs font-medium text-slate-800">
                   <span className="inline-flex items-center gap-1.5">

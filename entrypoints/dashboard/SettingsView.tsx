@@ -4,9 +4,10 @@ import {
   Check,
   FolderOpen,
   FolderX,
+  Loader2,
   Save,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ALL_PROVIDER_IDS,
   PROVIDER_LABELS,
@@ -38,6 +39,10 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
   const [syncFolderError, setSyncFolderError] = useState<string | null>(null);
 
   const isZh = draft.outputLanguage === 'zh-TW';
+  const dirty = useMemo(
+    () => JSON.stringify(draft) !== JSON.stringify(settings),
+    [draft, settings],
+  );
 
   useEffect(() => {
     getStoredDirectoryHandle()
@@ -139,11 +144,11 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
   return (
     <form
       onSubmit={handleSave}
-      className="mx-auto max-w-3xl px-8 py-8 flex flex-col gap-6"
+      className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col gap-6"
     >
-      <header className="border-b border-slate-200 pb-4 flex items-center justify-between">
+      <header className="border-b border-slate-200 pb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
             {isZh ? '設定 (Settings)' : 'Settings'}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -151,13 +156,21 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
               ? '管理啟用的 Providers、Lead Provider 優先順序、分頁模式與匯出選項。'
               : 'Configure enabled Providers, Lead Provider fallback order, tab mode, and sync options.'}
           </p>
+          {dirty && (
+            <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              {isZh ? '有尚未儲存的變更' : 'Unsaved changes'}
+            </p>
+          )}
         </div>
         <button
           type="submit"
-          disabled={saving}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
+          disabled={saving || !dirty}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shrink-0"
         >
-          {savedAt ? (
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : !dirty && savedAt ? (
             <Check className="h-3.5 w-3.5" />
           ) : (
             <Save className="h-3.5 w-3.5" />
@@ -166,9 +179,13 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
             ? isZh
               ? '儲存中…'
               : 'Saving…'
-            : isZh
-              ? '儲存設定'
-              : 'Save Settings'}
+            : !dirty && savedAt
+              ? isZh
+                ? '已儲存'
+                : 'Saved'
+              : isZh
+                ? '儲存設定'
+                : 'Save Settings'}
         </button>
       </header>
 
@@ -177,6 +194,13 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
         <h2 className="text-sm font-semibold text-slate-900">
           {isZh ? '啟用的 Providers' : 'Enabled Providers'}
         </h2>
+        {draft.enabledProviders.length === 0 && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+            {isZh
+              ? '目前未啟用任何 Provider，擴寫執行將無法取得回應。請至少啟用一個。'
+              : 'No Provider is enabled, so expansion runs cannot collect responses. Enable at least one.'}
+          </p>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
           {ALL_PROVIDER_IDS.map((id) => {
             const checked = draft.enabledProviders.includes(id);
@@ -437,7 +461,11 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
               onClick={() => void handleChooseSyncFolder()}
               className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 transition cursor-pointer"
             >
-              <FolderOpen className="h-3.5 w-3.5" />
+              {syncFolderBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FolderOpen className="h-3.5 w-3.5" />
+              )}
               {syncFolderBusy
                 ? isZh
                   ? '處理中…'
@@ -477,8 +505,8 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
         </div>
       </section>
 
-      {savedAt && (
-        <p className="text-xs text-emerald-700">
+      {savedAt && !dirty && (
+        <p role="status" className="text-xs text-emerald-700">
           {isZh
             ? `設定已儲存（${new Date(savedAt).toLocaleTimeString()}）。`
             : `Settings saved at ${new Date(savedAt).toLocaleTimeString()}.`}

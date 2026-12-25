@@ -34,30 +34,58 @@ export default defineContentScript({
 
     const style = document.createElement('style');
     style.textContent = `
-      .icon, .popover { font-family: system-ui, sans-serif; }
-      .icon {
-        position: fixed; width: 36px; height: 36px; border-radius: 9999px;
-        border: 1px solid rgba(0,0,0,0.15); background: #111827; color: #fff;
-        display: flex; align-items: center; justify-content: center;
-        cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.25); font-size: 16px;
+      *, *::before, *::after { box-sizing: border-box; }
+      .icon, .popover {
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       }
+      .icon {
+        position: fixed; width: 36px; height: 36px; border-radius: 9999px; padding: 0;
+        border: 1px solid rgba(15, 23, 42, 0.18); background: #4f46e5; color: #fff;
+        display: flex; align-items: center; justify-content: center;
+        cursor: pointer; box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35); font-size: 16px;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+      }
+      .icon:hover { transform: translateY(-1px) scale(1.04); box-shadow: 0 8px 22px rgba(79, 70, 229, 0.45); }
       .popover {
-        position: fixed; width: 280px; box-sizing: border-box; padding: 10px;
-        border-radius: 10px; background: #fff; color: #111827;
-        border: 1px solid rgba(0,0,0,0.15); box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+        position: fixed; width: 280px; padding: 12px;
+        border-radius: 12px; background: #fff; color: #0f172a;
+        border: 1px solid rgba(15, 23, 42, 0.1);
+        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
         display: flex; flex-direction: column; gap: 8px;
       }
-      textarea {
-        width: 100%; box-sizing: border-box; min-height: 70px; resize: vertical;
-        font: inherit; font-size: 13px; padding: 6px; border-radius: 6px;
-        border: 1px solid #d1d5db;
+      .popover-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        font-size: 12px; font-weight: 700; color: #1e293b;
       }
+      .toggle {
+        display: inline-flex; align-items: center; gap: 5px;
+        font-size: 11px; font-weight: 500; color: #475569; cursor: pointer;
+      }
+      .toggle input { accent-color: #4f46e5; margin: 0; cursor: pointer; }
+      textarea {
+        width: 100%; min-height: 76px; resize: vertical;
+        font: inherit; font-size: 13px; line-height: 1.5; padding: 8px;
+        border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc;
+        color: #0f172a; outline: none;
+      }
+      textarea::placeholder { color: #94a3b8; }
+      textarea:focus { border-color: #6366f1; background: #fff; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); }
       .row { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
       select, button {
-        font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 6px;
-        border: 1px solid #d1d5db; background: #fff; cursor: pointer;
+        font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 7px;
+        border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer;
       }
-      .send { background: #2563eb; color: #fff; border-color: #2563eb; }
+      .send { background: #4f46e5; color: #fff; border-color: #4f46e5; font-weight: 600; }
+      .send:hover:not(:disabled) { background: #4338ca; }
+      .send:disabled { opacity: 0.6; cursor: default; }
+      .status { font-size: 11px; line-height: 1.5; color: #64748b; }
+      .status:empty { display: none; }
+      .status.ok { color: #047857; }
+      .status.err { color: #b91c1c; }
+      .hint { font-size: 10px; color: #94a3b8; text-align: center; }
+      .icon:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
+        outline: 2px solid #818cf8; outline-offset: 2px;
+      }
       .hidden { display: none !important; }
     `;
     shadow.appendChild(style);
@@ -66,16 +94,38 @@ export default defineContentScript({
     icon.className = 'icon hidden';
     icon.type = 'button';
     icon.title = 'AI Wiki Tutor';
+    icon.setAttribute('aria-label', 'AI Wiki Tutor');
     icon.textContent = '📖';
     shadow.appendChild(icon);
 
     const popover = document.createElement('div');
     popover.className = 'popover hidden';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('aria-label', 'AI Wiki Tutor Seed Input');
+
+    const head = document.createElement('div');
+    head.className = 'popover-head';
+    const title = document.createElement('span');
+    title.textContent = 'AI Wiki Tutor';
+    const decompLabel = document.createElement('label');
+    decompLabel.className = 'toggle';
+    const decompToggle = document.createElement('input');
+    decompToggle.type = 'checkbox';
+    const decompText = document.createElement('span');
+    decompText.textContent = 'AI 自動拆解';
+    decompLabel.appendChild(decompToggle);
+    decompLabel.appendChild(decompText);
+    head.appendChild(title);
+    head.appendChild(decompLabel);
+
     const textarea = document.createElement('textarea');
-    textarea.placeholder = 'Seed Input';
+    textarea.setAttribute('aria-label', 'Seed Input');
+    textarea.placeholder = '輸入關鍵字、問題或一段文字…';
+
     const row = document.createElement('div');
     row.className = 'row';
     const langSelect = document.createElement('select');
+    langSelect.setAttribute('aria-label', 'Output language');
     for (const [value, label] of [
       ['zh-TW', '繁體中文'],
       ['en', 'English'],
@@ -91,12 +141,21 @@ export default defineContentScript({
     sendBtn.textContent = '送出';
     row.appendChild(langSelect);
     row.appendChild(sendBtn);
+
     const status = document.createElement('div');
-    status.style.fontSize = '11px';
-    status.style.color = '#4b5563';
+    status.className = 'status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'Ctrl / ⌘ + Enter 送出';
+
+    popover.appendChild(head);
     popover.appendChild(textarea);
     popover.appendChild(row);
     popover.appendChild(status);
+    popover.appendChild(hint);
     shadow.appendChild(popover);
 
     let mode: FloatingIconMode = DEFAULT_SETTINGS.floatingIconMode;
@@ -105,6 +164,25 @@ export default defineContentScript({
     let selectedText = '';
     let state: FloatingIconState = { visible: false, placement: 'hidden' };
     let popoverOpen = false;
+    let sending = false;
+
+    const isZh = () => outputLanguage === 'zh-TW';
+    const t = (zh: string, en: string) => (isZh() ? zh : en);
+
+    const setStatus = (text: string, kind?: 'ok' | 'err') => {
+      status.textContent = text;
+      status.className = `status${kind ? ` ${kind}` : ''}`;
+    };
+
+    const applyLanguage = () => {
+      decompText.textContent = t('AI 自動拆解', 'AI decomposition');
+      textarea.placeholder = t(
+        '輸入關鍵字、問題或一段文字…',
+        'Enter a keyword, question, or paragraph…',
+      );
+      sendBtn.textContent = sending ? t('送出中…', 'Sending…') : t('送出', 'Send');
+      hint.textContent = t('Ctrl / ⌘ + Enter 送出', 'Ctrl / ⌘ + Enter to send');
+    };
 
     const viewport = () => ({
       width: window.innerWidth,
@@ -114,23 +192,21 @@ export default defineContentScript({
     const render = () => {
       if (!state.visible) {
         icon.classList.add('hidden');
-        popover.classList.add('hidden');
-        popoverOpen = false;
-        return;
-      }
-      icon.classList.remove('hidden');
-      if (state.placement === 'fixed_corner') {
-        icon.style.left = 'auto';
-        icon.style.top = 'auto';
-        icon.style.right = `${state.right}px`;
-        icon.style.bottom = `${state.bottom}px`;
       } else {
-        icon.style.right = 'auto';
-        icon.style.bottom = 'auto';
-        icon.style.left = `${state.left}px`;
-        icon.style.top = `${state.top}px`;
+        icon.classList.remove('hidden');
+        if (state.placement === 'fixed_corner') {
+          icon.style.left = 'auto';
+          icon.style.top = 'auto';
+          icon.style.right = `${state.right}px`;
+          icon.style.bottom = `${state.bottom}px`;
+        } else {
+          icon.style.right = 'auto';
+          icon.style.bottom = 'auto';
+          icon.style.left = `${state.left}px`;
+          icon.style.top = `${state.top}px`;
+        }
       }
-      if (popoverOpen) {
+      if (popoverOpen && state.visible) {
         const pos = computePopoverPosition(state, viewport());
         popover.style.left = `${pos.left}px`;
         popover.style.top = `${pos.top}px`;
@@ -156,22 +232,30 @@ export default defineContentScript({
           height: r.height,
         };
       }
-      state = computeFloatingIconState({
+      const next = computeFloatingIconState({
         mode,
         selectedText,
         selectionRect: rect,
         viewport: viewport(),
       });
+      // Keep the popover anchored while the user types inside it, even if the
+      // page selection collapses when the textarea receives focus.
+      if (!popoverOpen || next.visible) state = next;
       render();
     };
 
     const sendSeedInput = async () => {
       const seedInput = textarea.value.trim();
       if (!seedInput) {
-        status.textContent = '請輸入內容';
+        setStatus(t('請先輸入內容', 'Please enter a Seed Input first'), 'err');
+        textarea.focus();
         return;
       }
-      status.textContent = '送出中…';
+      if (sending) return;
+      sending = true;
+      sendBtn.disabled = true;
+      applyLanguage();
+      setStatus(t('送出中…', 'Sending…'));
       const message: RuntimeMessage = {
         type: 'SUBMIT_SEED_INPUT',
         payload: { seedInput, useDecomposition, outputLanguage },
@@ -179,16 +263,46 @@ export default defineContentScript({
       try {
         const response = await browser.runtime.sendMessage(message);
         if (response && response.ok) {
-          status.textContent = '已送出，背景整理中';
-          popoverOpen = false;
           textarea.value = '';
-          refresh();
+          setStatus(
+            t(
+              '已送出，背景整理中（完成後會出現在知識庫）。',
+              'Sent — expanding in background (it will appear in the Knowledge Base).',
+            ),
+            'ok',
+          );
         } else {
-          status.textContent =
-            (response && response.error) || '送出失敗';
+          setStatus(
+            (response && response.error) ||
+              t('送出失敗，請稍後再試', 'Send failed, please try again'),
+            'err',
+          );
         }
       } catch (err) {
-        status.textContent = err instanceof Error ? err.message : '送出失敗';
+        setStatus(
+          err instanceof Error
+            ? err.message
+            : t('送出失敗，請稍後再試', 'Send failed, please try again'),
+          'err',
+        );
+      } finally {
+        sending = false;
+        sendBtn.disabled = false;
+        applyLanguage();
+      }
+    };
+
+    const persistSettings = (patch: Partial<Settings>) => {
+      try {
+        const maybePromise = browser.runtime.sendMessage({
+          type: 'SAVE_SETTINGS',
+          payload: patch,
+        } as RuntimeMessage);
+        if (maybePromise && typeof maybePromise.catch === 'function') {
+          maybePromise.catch(() => {});
+        }
+      } catch {
+        // Extension context may be invalidated; local state still applies.
       }
     };
 
@@ -197,17 +311,35 @@ export default defineContentScript({
       popoverOpen = !popoverOpen;
       if (popoverOpen) {
         if (!textarea.value && selectedText) textarea.value = selectedText;
-        status.textContent = '';
+        setStatus('');
+        render();
+        window.setTimeout(() => textarea.focus(), 0);
+      } else {
+        render();
       }
-      render();
     });
 
     sendBtn.addEventListener('click', () => {
       void sendSeedInput();
     });
 
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        void sendSeedInput();
+      }
+    });
+
     langSelect.addEventListener('change', () => {
       outputLanguage = langSelect.value as OutputLanguage;
+      applyLanguage();
+      setStatus('');
+      persistSettings({ outputLanguage });
+    });
+
+    decompToggle.addEventListener('change', () => {
+      useDecomposition = decompToggle.checked;
+      persistSettings({ useDecomposition });
     });
 
     document.addEventListener('selectionchange', () => {
@@ -216,8 +348,19 @@ export default defineContentScript({
     document.addEventListener('mouseup', () => {
       window.setTimeout(refresh, 0);
     });
+    document.addEventListener(
+      'mousedown',
+      (e) => {
+        if (!popoverOpen) return;
+        if (!e.composedPath().includes(host)) {
+          popoverOpen = false;
+          refresh();
+        }
+      },
+      true,
+    );
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && popoverOpen) {
         popoverOpen = false;
         refresh();
       }
@@ -235,6 +378,8 @@ export default defineContentScript({
           outputLanguage = settings.outputLanguage;
           useDecomposition = settings.useDecomposition;
           langSelect.value = outputLanguage;
+          decompToggle.checked = useDecomposition;
+          applyLanguage();
           refresh();
         }
       } catch {
@@ -242,6 +387,7 @@ export default defineContentScript({
       }
     };
 
+    applyLanguage();
     void loadSettings();
     // Re-check settings whenever the page regains focus (e.g. after changing settings).
     window.addEventListener('focus', () => {

@@ -7,6 +7,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
@@ -33,13 +34,19 @@ export function Dashboard() {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<{
+    kind: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
 
   const isZh = settings.outputLanguage === 'zh-TW';
 
   async function handleExportMarkdown() {
     if (entries.length === 0) {
-      setExportNotice(isZh ? '目前沒有條目可匯出。' : 'No entries to export yet.');
+      setExportNotice({
+        kind: 'info',
+        text: isZh ? '目前沒有條目可匯出。' : 'No entries to export yet.',
+      });
       return;
     }
     setExporting(true);
@@ -47,28 +54,37 @@ export function Dashboard() {
     try {
       const result = await exportEntriesToMarkdown(entries);
       if (result.mode === 'directory') {
-        setExportNotice(
-          isZh
+        setExportNotice({
+          kind: 'success',
+          text: isZh
             ? `已匯出 ${result.count} 篇條目至資料夾「${result.folderName ?? ''}」。`
             : `Exported ${result.count} entries to "${result.folderName ?? ''}".`,
-        );
+        });
       } else if (result.mode === 'zip') {
-        setExportNotice(
-          isZh
+        setExportNotice({
+          kind: 'success',
+          text: isZh
             ? `已下載 ZIP 壓縮檔（${result.count} 篇條目）。`
             : `Downloaded ZIP archive (${result.count} entries).`,
-        );
+        });
       } else if (result.mode === 'cancelled') {
-        setExportNotice(isZh ? '已取消匯出。' : 'Export cancelled.');
+        setExportNotice({
+          kind: 'info',
+          text: isZh ? '已取消匯出。' : 'Export cancelled.',
+        });
       } else {
-        setExportNotice(isZh ? '目前沒有條目可匯出。' : 'No entries to export yet.');
+        setExportNotice({
+          kind: 'info',
+          text: isZh ? '目前沒有條目可匯出。' : 'No entries to export yet.',
+        });
       }
     } catch (error) {
-      setExportNotice(
-        isZh
+      setExportNotice({
+        kind: 'error',
+        text: isZh
           ? `匯出失敗：${error instanceof Error ? error.message : String(error)}`
           : `Export failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      });
     } finally {
       setExporting(false);
     }
@@ -209,7 +225,7 @@ export function Dashboard() {
   return (
     <div className="h-screen flex bg-slate-50 text-slate-900 overflow-hidden">
       {/* Sidebar */}
-      <aside className="w-80 shrink-0 border-r border-slate-200 bg-white flex flex-col">
+      <aside className="w-72 md:w-80 shrink-0 border-r border-slate-200 bg-white flex flex-col">
         <div className="px-4 py-3.5 border-b border-slate-200 flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
             <Sparkles className="h-4 w-4" />
@@ -225,43 +241,34 @@ export function Dashboard() {
         </div>
 
         {/* Navigation */}
-        <nav className="px-3 py-2 border-b border-slate-100 flex gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('kb')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-              activeTab === 'kb'
-                ? 'bg-indigo-50 text-indigo-700'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            {isZh ? `條目 (${entries.length})` : `Entries (${entries.length})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('review')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-              activeTab === 'review'
-                ? 'bg-indigo-50 text-indigo-700'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <GraduationCap className="h-3.5 w-3.5" />
-            {isZh ? '複習' : 'Review'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('settings')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-              activeTab === 'settings'
-                ? 'bg-indigo-50 text-indigo-700'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <SettingsIcon className="h-3.5 w-3.5" />
-            {isZh ? '設定' : 'Settings'}
-          </button>
+        <nav
+          className="px-3 py-2 border-b border-slate-100 flex gap-1"
+          role="tablist"
+          aria-label={isZh ? '主要導覽' : 'Main navigation'}
+        >
+          {(
+            [
+              ['kb', BookOpen, isZh ? `條目 (${entries.length})` : `Entries (${entries.length})`],
+              ['review', GraduationCap, isZh ? '複習' : 'Review'],
+              ['settings', SettingsIcon, isZh ? '設定' : 'Settings'],
+            ] as const
+          ).map(([tab, Icon, label]) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                activeTab === tab
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
         </nav>
 
         {/* One-click Obsidian Markdown export */}
@@ -286,8 +293,17 @@ export function Dashboard() {
                 : 'Export Obsidian Markdown'}
           </button>
           {exportNotice && (
-            <p className="text-[11px] leading-snug text-slate-500">
-              {exportNotice}
+            <p
+              role={exportNotice.kind === 'error' ? 'alert' : 'status'}
+              className={`rounded-md px-2 py-1 text-[11px] leading-snug ${
+                exportNotice.kind === 'error'
+                  ? 'bg-rose-50 text-rose-700 border border-rose-100'
+                  : exportNotice.kind === 'success'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
+                    : 'text-slate-500'
+              }`}
+            >
+              {exportNotice.text}
             </p>
           )}
         </div>
@@ -302,10 +318,40 @@ export function Dashboard() {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={isZh ? '搜尋條目' : 'Search entries'}
                   placeholder={isZh ? '搜尋標題、摘要或標籤…' : 'Search entries…'}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label={isZh ? '清除搜尋' : 'Clear search'}
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </div>
+              {entries.length > 0 && (searchQuery.trim() || activeTag) && (
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span>
+                    {isZh
+                      ? `顯示 ${filteredEntries.length} / ${entries.length} 篇`
+                      : `Showing ${filteredEntries.length} of ${entries.length}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setActiveTag(null);
+                    }}
+                    className="font-medium text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    {isZh ? '清除篩選' : 'Clear filters'}
+                  </button>
+                </div>
+              )}
               {allTags.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   <button
@@ -363,7 +409,8 @@ export function Dashboard() {
                       key={entry.id}
                       type="button"
                       onClick={() => setSelectedEntryId(entry.id)}
-                      className={`w-full text-left px-4 py-3 transition cursor-pointer ${
+                      aria-current={isSelected ? 'true' : undefined}
+                      className={`w-full text-left px-4 py-3 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400 ${
                         isSelected
                           ? 'bg-indigo-50/70 border-l-2 border-indigo-600'
                           : 'hover:bg-slate-50 border-l-2 border-transparent'
@@ -376,7 +423,7 @@ export function Dashboard() {
                         {entry.summary || (isZh ? '尚無摘要' : 'No summary')}
                       </p>
                       <div className="flex items-center justify-between gap-2 mt-1.5">
-                        <div className="flex flex-wrap gap-1 overflow-hidden">
+                        <div className="flex flex-wrap items-center gap-1 overflow-hidden">
                           {entry.tags.slice(0, 3).map((tag) => (
                             <span
                               key={tag}
@@ -385,6 +432,34 @@ export function Dashboard() {
                               #{tag}
                             </span>
                           ))}
+                          {(() => {
+                            const verified = entry.claims.filter(
+                              (c) => c.status === 'verified',
+                            ).length;
+                            const disputed = entry.claims.filter(
+                              (c) => c.status === 'disputed',
+                            ).length;
+                            return (
+                              <>
+                                {verified > 0 && (
+                                  <span
+                                    className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700"
+                                    title={isZh ? '已查證主張' : 'Verified claims'}
+                                  >
+                                    ✓ {verified}
+                                  </span>
+                                )}
+                                {disputed > 0 && (
+                                  <span
+                                    className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+                                    title={isZh ? '有爭議主張' : 'Disputed claims'}
+                                  >
+                                    ⚠ {disputed}
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                         <span className="text-[10px] text-slate-400 shrink-0">
                           {new Date(entry.updatedAt).toLocaleDateString()}

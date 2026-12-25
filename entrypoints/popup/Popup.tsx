@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
-import { BookOpen, Globe, Layers, Send, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Globe,
+  Layers,
+  Loader2,
+  Send,
+  Sparkles,
+} from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
   type OutputLanguage,
@@ -15,7 +24,15 @@ export function Popup() {
     DEFAULT_SETTINGS.outputLanguage,
   );
   const [submitting, setSubmitting] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     browser.runtime
@@ -57,7 +74,7 @@ export function Popup() {
     if (!trimmed || submitting) return;
 
     setSubmitting(true);
-    setSavedNotice(null);
+    setNotice(null);
     try {
       const res = (await browser.runtime.sendMessage({
         type: 'SUBMIT_SEED_INPUT',
@@ -70,16 +87,32 @@ export function Popup() {
 
       if (res?.ok) {
         setSeedInput('');
-        setSavedNotice(
-          isZh
-            ? '已於背景靜默送出，完成後將顯示在 Knowledge Base 最上方。'
+        setNotice({
+          kind: 'success',
+          text: isZh
+            ? '已於背景靜默送出，完成後會自動出現在知識庫最上方。'
             : 'Submitted silently. The Entry will appear at the top of Knowledge Base.',
-        );
+        });
       } else {
-        setSavedNotice(res?.error ?? (isZh ? '送出失敗' : 'Submission failed'));
+        setNotice({
+          kind: 'error',
+          text: res?.error ?? (isZh ? '送出失敗，請稍後再試。' : 'Submission failed. Please try again.'),
+        });
       }
+    } catch (error) {
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : isZh ? '送出失敗' : 'Submission failed',
+      });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
     }
   }
 
@@ -121,9 +154,11 @@ export function Popup() {
         </label>
         <textarea
           id="seed-input"
+          ref={textareaRef}
           rows={4}
           value={seedInput}
           onChange={(e) => setSeedInput(e.target.value)}
+          onKeyDown={handleKeyDown}
           placeholder={
             isZh
               ? '輸入關鍵字、問題或一段文字作為 Seed Input…'
@@ -170,9 +205,13 @@ export function Popup() {
         <button
           type="submit"
           disabled={!seedInput.trim() || submitting}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
         >
-          <Send className="h-3.5 w-3.5" />
+          {submitting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Send className="h-3.5 w-3.5" />
+          )}
           {submitting
             ? isZh
               ? '送出中…'
@@ -181,11 +220,27 @@ export function Popup() {
               ? '開始擴寫 (靜默)'
               : 'Expand Silently'}
         </button>
+        <p className="text-center text-[10px] text-slate-400">
+          {isZh ? 'Ctrl / ⌘ + Enter 快速送出' : 'Ctrl / ⌘ + Enter to submit'}
+        </p>
       </form>
 
-      {savedNotice && (
-        <p className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] text-emerald-800">
-          {savedNotice}
+      {notice && (
+        <p
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`flex items-start gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] leading-relaxed ${
+            notice.kind === 'error'
+              ? 'border-rose-200 bg-rose-50 text-rose-700'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          {notice.kind === 'error' ? (
+            <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+          ) : (
+            <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" />
+          )}
+          <span>{notice.text}</span>
         </p>
       )}
     </div>

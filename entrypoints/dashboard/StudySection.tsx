@@ -3,12 +3,13 @@ import {
   CheckCircle2,
   ChevronRight,
   GraduationCap,
+  Loader2,
   MessageCircle,
   Send,
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Entry,
   OutputLanguage,
@@ -29,6 +30,16 @@ function createSocraticService(): SocraticService {
     knowledgeStore: defaultKnowledgeStore,
     providers,
   });
+}
+
+function formatSocraticError(
+  errors: Array<{ target: string; reason: string }>,
+  isZh: boolean,
+): string {
+  const reasons = errors.map((e) => `${e.target}: ${e.reason}`).join('; ');
+  return isZh
+    ? `無法取得回覆（${reasons || '所有 Lead Provider 均失敗'}）`
+    : `Could not get a response (${reasons || 'all lead providers failed'})`;
 }
 
 function QuizCard({
@@ -152,6 +163,7 @@ export function StudySection({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const service = useMemo(() => createSocraticService(), []);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -169,6 +181,10 @@ export function StudySection({
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null;
 
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeSession?.id, activeSession?.messages.length]);
+
   async function handleStartSession() {
     setSocraticBusy(true);
     setSocraticError(null);
@@ -181,14 +197,7 @@ export function StudySection({
       setActiveSessionId(result.session.id);
       setInitialPrompt('');
       if (!result.ok) {
-        const reasons = result.errors
-          .map((e) => `${e.target}: ${e.reason}`)
-          .join('; ');
-        setSocraticError(
-          isZh
-            ? `無法取得回覆（${reasons || '所有 Lead Provider 均失敗'}）`
-            : `Could not get a response (${reasons || 'all lead providers failed'})`,
-        );
+        setSocraticError(formatSocraticError(result.errors, isZh));
       }
     } catch (err) {
       setSocraticError(err instanceof Error ? err.message : String(err));
@@ -210,14 +219,7 @@ export function StudySection({
       await loadSessions();
       setFollowUp('');
       if (!result.ok) {
-        const reasons = result.errors
-          .map((e) => `${e.target}: ${e.reason}`)
-          .join('; ');
-        setSocraticError(
-          isZh
-            ? `無法取得回覆（${reasons || '所有 Lead Provider 均失敗'}）`
-            : `Could not get a response (${reasons || 'all lead providers failed'})`,
-        );
+        setSocraticError(formatSocraticError(result.errors, isZh));
       }
     } catch (err) {
       setSocraticError(err instanceof Error ? err.message : String(err));
@@ -273,7 +275,11 @@ export function StudySection({
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="tablist"
+              aria-label={isZh ? '學習指南分頁' : 'Study Guide tabs'}
+            >
               {(
                 [
                   ['analogy', isZh ? '類比' : 'Analogy', BookOpen],
@@ -291,8 +297,10 @@ export function StudySection({
                 <button
                   key={tab}
                   type="button"
+                  role="tab"
+                  aria-selected={guideTab === tab}
                   onClick={() => setGuideTab(tab)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                     guideTab === tab
                       ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -367,20 +375,28 @@ export function StudySection({
             type="text"
             value={initialPrompt}
             onChange={(e) => setInitialPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !socraticBusy) void handleStartSession();
+            }}
+            aria-label={isZh ? '蘇格拉底對話起始問題' : 'Socratic session opening prompt'}
             placeholder={
               isZh
                 ? '（選填）想先問什麼？例如：請考考我對核心概念的理解'
                 : '(Optional) What would you like to explore?'
             }
-            className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+            className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
           <button
             type="button"
             disabled={socraticBusy}
             onClick={() => void handleStartSession()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition cursor-pointer shrink-0"
           >
-            <MessageCircle className="h-3.5 w-3.5" />
+            {socraticBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <MessageCircle className="h-3.5 w-3.5" />
+            )}
             {socraticBusy
               ? isZh
                 ? '對話中…'
@@ -392,7 +408,10 @@ export function StudySection({
         </div>
 
         {socraticError && (
-          <p className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
+          <p
+            role="alert"
+            className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] leading-relaxed text-amber-800"
+          >
             {socraticError}
           </p>
         )}
@@ -444,6 +463,7 @@ export function StudySection({
                   {msg.content}
                 </div>
               ))}
+              <div ref={chatEndRef} />
             </div>
 
             <div className="flex gap-2">
@@ -454,18 +474,23 @@ export function StudySection({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !socraticBusy) void handleContinue();
                 }}
+                aria-label={isZh ? '輸入回答或追問' : 'Type your answer or follow-up'}
                 placeholder={
                   isZh ? '輸入你的回答或追問…' : 'Type your answer or follow-up…'
                 }
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
               />
               <button
                 type="button"
                 disabled={socraticBusy || !followUp.trim()}
                 onClick={() => void handleContinue()}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 transition cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 transition cursor-pointer shrink-0"
               >
-                <Send className="h-3.5 w-3.5" />
+                {socraticBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
                 {isZh ? '送出' : 'Send'}
               </button>
             </div>
