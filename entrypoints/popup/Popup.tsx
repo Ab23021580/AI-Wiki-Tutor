@@ -1,0 +1,193 @@
+import { useEffect, useState } from 'react';
+import { BookOpen, Globe, Layers, Send, Sparkles } from 'lucide-react';
+import {
+  DEFAULT_SETTINGS,
+  type OutputLanguage,
+  type SettingsResponse,
+} from '../../src/domain/types';
+
+export function Popup() {
+  const [seedInput, setSeedInput] = useState('');
+  const [useDecomposition, setUseDecomposition] = useState(
+    DEFAULT_SETTINGS.useDecomposition,
+  );
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
+    DEFAULT_SETTINGS.outputLanguage,
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    browser.runtime
+      .sendMessage({ type: 'GET_SETTINGS' })
+      .then((res: SettingsResponse | undefined) => {
+        if (res?.ok && res.settings) {
+          setUseDecomposition(res.settings.useDecomposition);
+          setOutputLanguage(res.settings.outputLanguage);
+        }
+      })
+      .catch(() => {
+        // Fallback silently to defaults
+      });
+  }, []);
+
+  const isZh = outputLanguage === 'zh-TW';
+
+  async function toggleDecomposition() {
+    const next = !useDecomposition;
+    setUseDecomposition(next);
+    await browser.runtime.sendMessage({
+      type: 'SAVE_SETTINGS',
+      payload: { useDecomposition: next },
+    });
+  }
+
+  async function toggleLanguage() {
+    const next: OutputLanguage = outputLanguage === 'zh-TW' ? 'en' : 'zh-TW';
+    setOutputLanguage(next);
+    await browser.runtime.sendMessage({
+      type: 'SAVE_SETTINGS',
+      payload: { outputLanguage: next },
+    });
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = seedInput.trim();
+    if (!trimmed || submitting) return;
+
+    setSubmitting(true);
+    setSavedNotice(null);
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: 'SUBMIT_SEED_INPUT',
+        payload: {
+          seedInput: trimmed,
+          useDecomposition,
+          outputLanguage,
+        },
+      })) as { ok: boolean; error?: string } | undefined;
+
+      if (res?.ok) {
+        setSeedInput('');
+        setSavedNotice(
+          isZh
+            ? '已於背景靜默送出，完成後將顯示在 Knowledge Base 最上方。'
+            : 'Submitted silently. The Entry will appear at the top of Knowledge Base.',
+        );
+      } else {
+        setSavedNotice(res?.error ?? (isZh ? '送出失敗' : 'Submission failed'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function openDashboard() {
+    const url = browser.runtime.getURL('/dashboard.html');
+    await browser.tabs.create({ url });
+    window.close();
+  }
+
+  return (
+    <div className="p-4 flex flex-col gap-3">
+      <header className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="h-7 w-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="text-sm font-semibold leading-tight text-slate-900">
+              AI Wiki Tutor
+            </h1>
+            <p className="text-[11px] text-slate-500 leading-tight">
+              {isZh ? '快速建立知識條目' : 'Quick Seed Capture'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={openDashboard}
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+        >
+          <BookOpen className="h-3.5 w-3.5 text-indigo-600" />
+          {isZh ? '知識庫' : 'Dashboard'}
+        </button>
+      </header>
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
+        <label className="sr-only" htmlFor="seed-input">
+          Seed Input
+        </label>
+        <textarea
+          id="seed-input"
+          rows={4}
+          value={seedInput}
+          onChange={(e) => setSeedInput(e.target.value)}
+          placeholder={
+            isZh
+              ? '輸入關鍵字、問題或一段文字作為 Seed Input…'
+              : 'Enter a keyword, question, or paragraph as Seed Input…'
+          }
+          className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={toggleDecomposition}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+              useDecomposition
+                ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+            }`}
+            title={
+              isZh
+                ? '切換 AI 自動拆解子問題 / 固定模板'
+                : 'Toggle AI Decomposition vs Fixed Template'
+            }
+          >
+            <Layers className="h-3.5 w-3.5" />
+            {useDecomposition
+              ? isZh
+                ? '自動拆解 (開)'
+                : 'Decomposition'
+              : isZh
+                ? '固定模板'
+                : 'Fixed template'}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <Globe className="h-3.5 w-3.5 text-slate-500" />
+            {outputLanguage === 'zh-TW' ? '繁體中文' : 'English'}
+          </button>
+        </div>
+
+        <button
+          type="submit"
+          disabled={!seedInput.trim() || submitting}
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+        >
+          <Send className="h-3.5 w-3.5" />
+          {submitting
+            ? isZh
+              ? '送出中…'
+              : 'Submitting…'
+            : isZh
+              ? '開始擴寫 (靜默)'
+              : 'Expand Silently'}
+        </button>
+      </form>
+
+      {savedNotice && (
+        <p className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] text-emerald-800">
+          {savedNotice}
+        </p>
+      )}
+    </div>
+  );
+}
