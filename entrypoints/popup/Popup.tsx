@@ -123,10 +123,10 @@ export function Popup() {
   }
 
   return (
-    <div className="p-4 flex flex-col gap-3">
-      <header className="flex items-center justify-between">
+    <div className="min-h-[280px] p-4 flex flex-col gap-3 bg-gradient-to-b from-white to-slate-50">
+      <header className="flex items-center justify-between pb-1">
         <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
+          <div className="h-8 w-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-200">
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
@@ -141,7 +141,7 @@ export function Popup() {
         <button
           type="button"
           onClick={openDashboard}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
         >
           <BookOpen className="h-3.5 w-3.5 text-indigo-600" />
           {isZh ? '知識庫' : 'Dashboard'}
@@ -164,7 +164,7 @@ export function Popup() {
               ? '輸入關鍵字、問題或一段文字作為 Seed Input…'
               : 'Enter a keyword, question, or paragraph as Seed Input…'
           }
-          className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+          className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm leading-relaxed text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
         />
 
         <div className="flex items-center justify-between gap-2">
@@ -205,7 +205,7 @@ export function Popup() {
         <button
           type="submit"
           disabled={!seedInput.trim() || submitting}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-200 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
         >
           {submitting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

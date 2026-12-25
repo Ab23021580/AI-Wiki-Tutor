@@ -210,7 +210,7 @@ export class ExpansionOrchestrator {
     const runId = input.runId ?? this.makeId('run');
     const startedAt = this.now();
     const errorLogs: ErrorLogEntry[] = [];
-    const failedLeads = new Set<ProviderId>();
+    const failedDecompositionLeads = new Set<ProviderId>();
     let activeLead: ProviderId | null = null;
 
     const emit = (phase: ExpansionPhase, detail?: string) => {
@@ -250,7 +250,7 @@ export class ExpansionOrchestrator {
       );
       const decompOutcome = await runWithLeadFallback(
         leadPriority,
-        failedLeads,
+        failedDecompositionLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
           if (!adapter) {
@@ -338,7 +338,6 @@ export class ExpansionOrchestrator {
           collectedAt: this.now(),
         });
       } else {
-        failedLeads.add(providerId);
         errorLogs.push(result.error);
       }
     }
@@ -347,6 +346,7 @@ export class ExpansionOrchestrator {
     emit('synthesizing');
     let synthesis: ParsedSynthesis | null = null;
     if (rawResponses.length > 0) {
+      const failedSynthesisLeads = new Set<ProviderId>();
       const synthesisPrompt = buildSynthesisPrompt(
         seedInput,
         subQuestions,
@@ -357,7 +357,7 @@ export class ExpansionOrchestrator {
 
       const synthesisOutcome = await runWithLeadFallback(
         leadPriority,
-        failedLeads,
+        failedSynthesisLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
           if (!adapter) {
@@ -405,6 +405,7 @@ export class ExpansionOrchestrator {
     // synthesized draft (with priority fallback); synthesis output alone may
     // omit figures, dates, or contradictions.
     if (synthesis) {
+      const failedExtractionLeads = new Set<ProviderId>();
       const extractionPrompt = buildClaimExtractionPrompt(
         seedInput,
         synthesis.summary,
@@ -416,7 +417,7 @@ export class ExpansionOrchestrator {
       );
       const extractionOutcome = await runWithLeadFallback(
         leadPriority,
-        failedLeads,
+        failedExtractionLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
           if (!adapter) {
@@ -611,6 +612,7 @@ export class ExpansionOrchestrator {
     let flashcardDrafts: ParsedFlashcardDraft[] = [];
 
     if (rawSummary.trim()) {
+      const failedStudyGuideLeads = new Set<ProviderId>();
       const studyGuidePrompt = buildStudyGuidePrompt(
         entryTitle,
         rawSummary,
@@ -619,7 +621,7 @@ export class ExpansionOrchestrator {
 
       const sgOutcome = await runWithLeadFallback(
         leadPriority,
-        failedLeads,
+        failedStudyGuideLeads,
         async (providerId) => {
           const adapter = this.providers[providerId];
           if (!adapter) {
@@ -678,6 +680,7 @@ export class ExpansionOrchestrator {
       slug: slugifyTitle(entryTitle),
       tags: synthesis?.tags ?? [],
       summary: linkedSummary,
+      ...(activeLead ? { activeLead } : {}),
       subQuestions,
       sections: linkedSections,
       links: matchedLinks,
@@ -736,6 +739,7 @@ export class ExpansionOrchestrator {
       seedInput,
       useDecomposition,
       outputLanguage,
+      ...(activeLead ? { activeLead } : {}),
       status: 'completed',
       entryId: upsertResult.entry.id,
       errorLogs,

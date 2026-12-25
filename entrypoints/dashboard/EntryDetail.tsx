@@ -85,7 +85,7 @@ export function EntryDetail({
 
   return (
     <article className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col gap-6">
-      <header className="border-b border-slate-200 pb-5 flex flex-col gap-3">
+      <header className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs flex flex-col gap-3">
         <div className="flex items-start justify-between gap-4">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 break-words">
             {entry.title}
@@ -105,6 +105,14 @@ export function EntryDetail({
             <Clock className="h-3.5 w-3.5" />
             {new Date(entry.updatedAt).toLocaleString()}
           </span>
+          {entry.activeLead && (
+            <>
+              <span className="text-slate-300">•</span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                {isZh ? '實際 Lead' : 'Active Lead'}: {PROVIDER_LABELS[entry.activeLead]}
+              </span>
+            </>
+          )}
           <span className="text-slate-300">•</span>
           <span className="font-mono text-[11px]">{entry.latestRunId}</span>
         </div>
@@ -123,8 +131,101 @@ export function EntryDetail({
         )}
       </header>
 
+      <nav
+        aria-label={isZh ? '條目閱讀導覽' : 'Entry reading navigation'}
+        className="sticky top-0 z-10 -mt-2 rounded-xl border border-slate-200/80 bg-white/95 px-3 py-2 shadow-xs backdrop-blur"
+      >
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            ['learning', isZh ? '學習路線' : 'Learning Path'],
+            ['summary', isZh ? '核心摘要' : 'Summary'],
+            ['sections', isZh ? '章節' : 'Sections'],
+            ['verification', isZh ? '查證' : 'Verification'],
+            ['study', isZh ? '學習' : 'Study'],
+          ].map(([id, label]) => (
+            <a
+              key={id}
+              href={`#entry-${id}`}
+              className="rounded-md px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      </nav>
+
+      <section
+        id="entry-learning"
+        className="scroll-mt-16 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 to-white p-5 shadow-xs"
+      >
+        <div className="mb-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-600">
+            {isZh ? '學習路線' : 'Learning Path'}
+          </p>
+          <h2 className="mt-1 text-sm font-semibold text-slate-900">
+            {isZh
+              ? '先定目標，再主動回想，最後檢查證據'
+              : 'Set a goal, retrieve from memory, then check evidence'}
+          </h2>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-white/80 bg-white p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">
+              {isZh ? '學習目標' : 'Learning Goal'}
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-800">
+              {isZh
+                ? `能解釋「${entry.title}」的核心概念、關聯與限制。`
+                : `Explain the core concepts, relationships, and limits of "${entry.title}".`}
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/80 bg-white p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">
+              {isZh ? '主動回想' : 'Active Recall'}
+            </p>
+            {(entry.subQuestions.slice(0, 3).length > 0
+              ? entry.subQuestions.slice(0, 3)
+              : entry.claims.slice(0, 3).map((claim) => claim.claim)
+            ).length > 0 ? (
+              <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-xs leading-relaxed text-slate-700">
+                {(entry.subQuestions.slice(0, 3).length > 0
+                  ? entry.subQuestions.slice(0, 3)
+                  : entry.claims.slice(0, 3).map((claim) => claim.claim)
+                ).map((question, i) => (
+                  <li key={`${question}-${i}`}>{question}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                {isZh
+                  ? '閱讀摘要後，用自己的話復述核心概念。'
+                  : 'After the summary, explain the core concept in your own words.'}
+              </p>
+            )}
+          </div>
+          <div className="rounded-xl border border-white/80 bg-white p-3.5">
+            <p className="text-[11px] font-semibold text-slate-500">
+              {isZh ? '避免常見誤解' : 'Misconceptions'}
+            </p>
+            {entry.contradictions.length > 0 ? (
+              <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-xs leading-relaxed text-slate-700">
+                {entry.contradictions.slice(0, 3).map((item, i) => (
+                  <li key={`${item}-${i}`}>{item}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                {isZh
+                  ? '注意區分「已查證」與「尚無來源」的主張。'
+                  : 'Separate verified claims from claims with no source yet.'}
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Summary */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section id="entry-summary" className="scroll-mt-16 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <h2 className="text-sm font-semibold text-slate-900 mb-2">
           {isZh ? '摘要 (Summary)' : 'Summary'}
         </h2>
@@ -172,7 +273,7 @@ export function EntryDetail({
 
       {/* Sections */}
       {entry.sections.length > 0 && (
-        <section className="flex flex-col gap-4">
+        <section id="entry-sections" className="scroll-mt-16 flex flex-col gap-4">
           {entry.sections.map((section, idx) => (
             <div
               key={`${section.heading}-${idx}`}
@@ -286,7 +387,7 @@ export function EntryDetail({
       </section>
 
       {/* Verification Claims */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-3">
+      <section id="entry-verification" className="scroll-mt-16 rounded-xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">
             {isZh ? '查證結果 (Verification Claims)' : 'Verification Claims'}
@@ -335,11 +436,13 @@ export function EntryDetail({
       </section>
 
       {/* Study Guide, Quizzes & Socratic Session */}
-      <StudySection
-        entry={entry}
-        outputLanguage={outputLanguage}
-        onEntryUpdated={onEntryUpdated}
-      />
+      <div id="entry-study" className="scroll-mt-16">
+        <StudySection
+          entry={entry}
+          outputLanguage={outputLanguage}
+          onEntryUpdated={onEntryUpdated}
+        />
+      </div>
 
       {/* Collapsible Raw Provider Responses */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-2">

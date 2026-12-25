@@ -95,6 +95,7 @@ export interface Entry {
   slug: string;
   tags: string[];
   summary: string;
+  activeLead?: ProviderId;
   subQuestions: string[];
   sections: EntrySection[];
   links: string[];
@@ -136,6 +137,7 @@ export interface ExpansionRun {
   seedInput: string;
   useDecomposition: boolean;
   outputLanguage: OutputLanguage;
+  activeLead?: ProviderId;
   status: ExpansionRunStatus;
   entryId?: string;
   errorLogs: ErrorLogEntry[];

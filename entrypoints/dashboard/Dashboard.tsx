@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
+  PROVIDER_LABELS,
   type Entry,
   type EntrySnapshot,
   type RuntimeMessage,
@@ -225,9 +226,9 @@ export function Dashboard() {
   return (
     <div className="h-screen flex bg-slate-50 text-slate-900 overflow-hidden">
       {/* Sidebar */}
-      <aside className="w-72 md:w-80 shrink-0 border-r border-slate-200 bg-white flex flex-col">
-        <div className="px-4 py-3.5 border-b border-slate-200 flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+      <aside className="w-72 md:w-80 shrink-0 border-r border-slate-200/80 bg-white flex flex-col">
+        <div className="px-4 py-4 border-b border-slate-200/80 flex items-center gap-2.5">
+          <div className="h-9 w-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-indigo-200">
             <Sparkles className="h-4 w-4" />
           </div>
           <div>
@@ -461,9 +462,16 @@ export function Dashboard() {
                             );
                           })()}
                         </div>
-                        <span className="text-[10px] text-slate-400 shrink-0">
-                          {new Date(entry.updatedAt).toLocaleDateString()}
-                        </span>
+                        <div className="flex shrink-0 flex-col items-end gap-0.5">
+                          {entry.activeLead && (
+                            <span className="rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-medium text-indigo-700">
+                              {PROVIDER_LABELS[entry.activeLead]}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-slate-400">
+                            {new Date(entry.updatedAt).toLocaleDateString()}
+                          </span>
+                        </div>
                       </div>
                     </button>
                   );

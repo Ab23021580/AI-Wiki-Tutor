@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   TabManager,
+  normalizeAssistantResponse,
   type BrowserTab,
   type ScriptExecutionResult,
   type TabManagerDeps,
@@ -87,6 +88,17 @@ function createFakeDeps(overrides: Partial<TabManagerDeps> = {}) {
 }
 
 describe('TabManager', () => {
+  it('normalizes provider text before persistence for human-readable Knowledge Base entries', () => {
+    expect(
+      normalizeAssistantResponse(
+        'Explain quantum tunneling\n\n\nExplain quantum tunneling\nQuantum tunneling lets particles cross barriers.\n\nCopy\nRegenerate',
+        'Explain quantum tunneling',
+      ),
+    ).toBe(
+      'Quantum tunneling lets particles cross barriers.',
+    );
+  });
+
   it('temp_background opens an inactive tab, waits for load, executes script, and closes the tab', async () => {
     const { manager, tabs, scripting, removedTabIds } = createFakeDeps();
 
@@ -109,7 +121,7 @@ describe('TabManager', () => {
     expect(removedTabIds).toEqual([101]);
   });
 
-  it('temp_background always closes the tab even when script execution fails', async () => {
+  it('keeps a temp_background tab open when script execution fails so the user can diagnose the unsent prompt', async () => {
     const { manager, removedTabIds } = createFakeDeps({
       scripting: {
         executeScript: vi.fn(async (): Promise<ScriptExecutionResult[]> => [
@@ -142,7 +154,7 @@ describe('TabManager', () => {
         timestamp: 1_700_000_000_000,
       },
     });
-    expect(removedTabIds).toEqual([101]);
+    expect(removedTabIds).toEqual([]);
   });
 
   it('temp_background waits until tab status becomes complete before injecting script', async () => {
@@ -275,7 +287,7 @@ describe('TabManager', () => {
     expect(scripting.executeScript).not.toHaveBeenCalled();
   });
 
-  it('enforces timeoutMs and closes temporary tab on timeout', async () => {
+  it('enforces timeoutMs and keeps the temporary tab open for diagnosis', async () => {
     vi.useFakeTimers();
     try {
       const { manager, removedTabIds } = createFakeDeps({
@@ -307,7 +319,7 @@ describe('TabManager', () => {
           timestamp: 1_700_000_000_000,
         },
       });
-      expect(removedTabIds).toEqual([101]);
+      expect(removedTabIds).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -350,7 +362,7 @@ describe('TabManager', () => {
           timestamp: 1_700_000_000_000,
         },
       });
-      expect(removedTabIds).toEqual([101]);
+      expect(removedTabIds).toEqual([]);
     }
   });
 

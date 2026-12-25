@@ -24,6 +24,11 @@ import {
   pickDirectoryHandle,
   saveStoredDirectoryHandle,
 } from '../../src/export/directory-sync';
+import {
+  moveLeadPriority,
+  resolveLeadPriority,
+  toggleEnabledProvider,
+} from '../../src/domain/settings';
 
 interface SettingsViewProps {
   settings: Settings;
@@ -108,26 +113,11 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
   }
 
   function toggleProvider(id: ProviderId) {
-    setDraft((prev) => {
-      const exists = prev.enabledProviders.includes(id);
-      const nextEnabled = exists
-        ? prev.enabledProviders.filter((p) => p !== id)
-        : [...prev.enabledProviders, id];
-      return { ...prev, enabledProviders: nextEnabled };
-    });
+    setDraft((prev) => toggleEnabledProvider(prev, id));
   }
 
   function moveLead(index: number, delta: -1 | 1) {
-    setDraft((prev) => {
-      const list = [...prev.leadPriority];
-      const targetIndex = index + delta;
-      if (targetIndex < 0 || targetIndex >= list.length) return prev;
-      const a = list[index]!;
-      const b = list[targetIndex]!;
-      list[index] = b;
-      list[targetIndex] = a;
-      return { ...prev, leadPriority: list };
-    });
+    setDraft((prev) => moveLeadPriority(prev, index, delta));
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -217,6 +207,7 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggleProvider(id)}
+                  disabled={checked && draft.enabledProviders.length === 1}
                   className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 {PROVIDER_LABELS[id]}
@@ -241,7 +232,7 @@ export function SettingsView({ settings, onSave }: SettingsViewProps) {
           </p>
         </div>
         <ol className="flex flex-col gap-1.5">
-          {draft.leadPriority.map((id, idx) => (
+          {resolveLeadPriority(draft).map((id, idx) => (
             <li
               key={id}
               className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"

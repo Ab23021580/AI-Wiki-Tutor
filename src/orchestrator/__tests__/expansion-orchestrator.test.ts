@@ -419,6 +419,69 @@ describe('ExpansionOrchestrator', () => {
     expect(claudeCalls.some(([p]) => String(p).includes('interactive Study Guide'))).toBe(true);
   });
 
+  it('allows a provider to recover for synthesis after failing only decomposition', async () => {
+    const providers = makeAllProviders();
+    providers.gemini = makeProvider('gemini', async (prompt) => {
+      if (prompt.includes('subQuestions')) {
+        return {
+          ok: false,
+          error: { target: 'gemini', reason: 'Temporary decomposition timeout', timestamp: 1 },
+        };
+      }
+      if (prompt.includes('synthesizing multiple AI responses')) {
+        return {
+          ok: true,
+          text: JSON.stringify({
+            title: '量子糾纏',
+            tags: ['物理'],
+            summary: '量子糾纏是量子系統之間的非局域關聯。',
+            sections: [],
+            consensus: '量子糾纏不會造成超光速通訊。',
+            differences: '',
+            contradictions: [],
+            claims: [],
+          }),
+        };
+      }
+      if (prompt.includes('interactive Study Guide')) {
+        return {
+          ok: true,
+          text: JSON.stringify({
+            analogy: '兩個關聯粒子的測量結果',
+            formalConcept: '糾纏態不可拆成個別量子態。',
+            examples: ['貝爾實驗'],
+            quizzes: [],
+            flashcards: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        text: 'Gemini recovered and returned a successful collection response.',
+      };
+    });
+
+    await store.saveSettings({
+      leadPriority: ['gemini', 'claude', 'chatgpt', 'deepseek', 'qwen'],
+    });
+
+    const orchestrator = new ExpansionOrchestrator({
+      knowledgeStore: store,
+      wikipediaClient: makeFakeWikipedia(),
+      providers,
+    });
+
+    const result = await orchestrator.run({
+      seedInput: '量子糾纏',
+      useDecomposition: true,
+      outputLanguage: 'zh-TW',
+    });
+
+    expect(result.activeLead).toBe('gemini');
+    expect(result.entry.summary).toContain('量子糾纏');
+    expect(result.entry.activeLead).toBe('gemini');
+  });
+
   it('still persists a stub Entry with Wikipedia baseline and full errorLogs when all 5 providers fail', async () => {
     const providers = Object.fromEntries(
       ALL_PROVIDER_IDS.map((id) => [
@@ -745,6 +808,21 @@ describe('runWithLeadFallback helper', () => {
 });
 
 describe('prompts and linking helpers', () => {
+  it('turns a plain-text or Markdown AI response into a readable summary and sections', () => {
+    const parsed = parseSynthesisResponse(
+      '量子糾纏是一種核心量子現象。\n\n## 核心概念\n糾纏態不能拆成獨立的粒子狀態。\n\n## 常見誤區\n糾纏不能用來超光速傳訊。',
+      '量子糾纏',
+      [],
+      (p) => `${p}-1`,
+    );
+
+    expect(parsed.summary).toBe('量子糾纏是一種核心量子現象。');
+    expect(parsed.sections).toEqual([
+      { heading: '核心概念', content: '糾纏態不能拆成獨立的粒子狀態。' },
+      { heading: '常見誤區', content: '糾纏不能用來超光速傳訊。' },
+    ]);
+  });
+
   it('extracts JSON from markdown fences and falls back safely on messy responses', () => {
     expect(extractJsonFromText('Here is JSON:\n```json\n{"a": 1}\n```')).toEqual({ a: 1 });
     expect(parseDecompositionResponse('not json at all', ['fallback Q'])).toEqual(['fallback Q']);

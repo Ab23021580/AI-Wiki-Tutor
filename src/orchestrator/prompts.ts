@@ -376,6 +376,96 @@ export interface ParsedSynthesis {
   claims: VerificationClaim[];
 }
 
+export function humanizeFallbackSynthesis(
+  text: string,
+  seedInput: string,
+): Pick<ParsedSynthesis, 'title' | 'tags' | 'summary' | 'sections' | 'consensus' | 'differences' | 'contradictions' | 'claims'> {
+  const cleaned = text
+    .replace(/```(?:json|markdown)?/gi, '')
+    .replace(/\u0000/g, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+  if (!cleaned) {
+    return {
+      title: seedInput.trim(),
+      tags: [],
+      summary: '',
+      sections: [],
+      consensus: '',
+      differences: '',
+      contradictions: [],
+      claims: [],
+    };
+  }
+
+  const lines = cleaned.split('\n');
+  const firstHeadingIndex = lines.findIndex((line) =>
+    /^#{1,6}\s+\S/.test(line.trim()),
+  );
+
+  if (firstHeadingIndex >= 0) {
+    const summaryLines = lines
+      .slice(0, firstHeadingIndex)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const summary = summaryLines.join('\n\n').trim();
+    const sections: EntrySection[] = [];
+    let currentHeading = '';
+    let currentContent: string[] = [];
+
+    for (const line of lines.slice(firstHeadingIndex)) {
+      const headingMatch = line.trim().match(/^#{1,6}\s+(.+)$/);
+      if (headingMatch) {
+        if (currentHeading && currentContent.length > 0) {
+          sections.push({
+            heading: currentHeading,
+            content: currentContent.join('\n').trim(),
+          });
+        }
+        currentHeading = headingMatch[1]?.trim() ?? '延伸說明';
+        currentContent = [];
+      } else if (line.trim()) {
+        currentContent.push(line.trim());
+      }
+    }
+    if (currentHeading && currentContent.length > 0) {
+      sections.push({
+        heading: currentHeading,
+        content: currentContent.join('\n').trim(),
+      });
+    }
+
+    return {
+      title: seedInput.trim(),
+      tags: [],
+      summary: summary || sections[0]?.content.slice(0, 500) || seedInput.trim(),
+      sections,
+      consensus: '',
+      differences: '',
+      contradictions: [],
+      claims: [],
+    };
+  }
+
+  const paragraphs = cleaned
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+  const summary = paragraphs.shift() || cleaned.slice(0, 500);
+  return {
+    title: seedInput.trim(),
+    tags: [],
+    summary,
+    sections: paragraphs.length > 0
+      ? [{ heading: '延伸說明', content: paragraphs.join('\n\n') }]
+      : [],
+    consensus: '',
+    differences: '',
+    contradictions: [],
+    claims: [],
+  };
+}
+
 export function parseSynthesisResponse(
   text: string,
   seedInput: string,
@@ -448,16 +538,10 @@ export function parseSynthesisResponse(
     };
   }
 
-  return {
-    title: seedInput.trim(),
-    tags: [],
-    summary: text.trim() || rawResponses.map((r) => r.content).join('\n\n').slice(0, 600),
-    sections: [],
-    consensus: '',
-    differences: '',
-    contradictions: [],
-    claims: [],
-  };
+  const fallbackText =
+    text.trim() ||
+    rawResponses.map((r) => r.content).join('\n\n').slice(0, 600);
+  return humanizeFallbackSynthesis(fallbackText, seedInput);
 }
 
 export interface ParsedVerificationVerdict {

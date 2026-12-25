@@ -250,12 +250,24 @@ export async function runDomPromptInPage(
         cancelable: true,
       }),
     );
+    inputEl.dispatchEvent(
+      new KeyboardEvent('keyup', {
+        key: 'Enter',
+        code: 'Enter',
+        keyCode: 13,
+        which: 13,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 
   // 6. Wait for streaming completion:
   //    stop button absent + new non-empty assistant text unchanged for `stabilityMs`
   let lastSeenText = '';
   let lastChangeAt = 0;
+  let retriedSubmit = false;
+  const submittedAt = Date.now();
 
   while (Date.now() < deadline) {
     await sleep(pollMs);
@@ -277,6 +289,45 @@ export async function runDomPromptInPage(
       (hasNewMessage || latestText !== beforeLastText);
 
     const isGenerating = queryFirstVisible(args.stopButtonSelectors) !== null;
+
+    if (
+      !retriedSubmit &&
+      !hasFreshContent &&
+      Date.now() - submittedAt >= 1_200
+    ) {
+      const inputValue =
+        inputEl instanceof HTMLTextAreaElement || inputEl instanceof HTMLInputElement
+          ? inputEl.value.trim()
+          : inputEl.innerText.trim();
+      if (inputValue === args.prompt.trim()) {
+        const retrySendBtn = queryFirstVisible(args.sendButtonSelectors);
+        if (retrySendBtn && isButtonEnabled(retrySendBtn)) {
+          retrySendBtn.click();
+        } else {
+          inputEl.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Enter',
+              code: 'Enter',
+              keyCode: 13,
+              which: 13,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+          inputEl.dispatchEvent(
+            new KeyboardEvent('keyup', {
+              key: 'Enter',
+              code: 'Enter',
+              keyCode: 13,
+              which: 13,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+        retriedSubmit = true;
+      }
+    }
 
     if (hasFreshContent) {
       if (latestText !== lastSeenText) {

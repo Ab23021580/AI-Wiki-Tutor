@@ -62,6 +62,56 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export function normalizeAssistantResponse(
+  rawText: string,
+  submittedPrompt: string,
+): string {
+  const uiLabels = new Set([
+    'copy',
+    'copied',
+    'edit',
+    'regenerate',
+    'retry',
+    'share',
+    'thumbs up',
+    'thumbs down',
+  ]);
+  const prompt = submittedPrompt.trim();
+
+  const lines = rawText
+    .replace(/\u0000/g, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line, index, all) => {
+      if (!line) return true;
+      if (prompt && line === prompt) return false;
+      if (uiLabels.has(line.toLowerCase())) return false;
+      if (/^(copy|regenerate|retry|share)(?:\s+response)?$/i.test(line)) return false;
+      if (
+        index > 0 &&
+        all[index - 1]?.trim() === line &&
+        line.length > 0
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+  const compact: string[] = [];
+  for (const line of lines) {
+    if (!line) {
+      if (compact.length > 0 && compact[compact.length - 1] !== '') {
+        compact.push('');
+      }
+      continue;
+    }
+    compact.push(line);
+  }
+  while (compact[compact.length - 1] === '') compact.pop();
+  return compact.join('\n').trim();
+}
+
 function getDefaultBrowserApis(): {
   tabs: BrowserTabsLike;
   scripting: ScriptRunnerLike;
@@ -180,6 +230,7 @@ export class TabManager {
     const isTemp = req.tabMode === 'temp_background';
     let createdTabId: number | undefined;
     let navigatedToFreshChat = false;
+    let promptSucceeded = false;
 
     try {
       let targetTabId: number;
@@ -287,7 +338,10 @@ export class TabManager {
         };
       }
 
-      const text = domResult.text.trim();
+      const text = normalizeAssistantResponse(
+        domResult.text,
+        req.prompt,
+      );
       if (!text) {
         return {
           ok: false,
@@ -299,6 +353,7 @@ export class TabManager {
         };
       }
 
+      promptSucceeded = true;
       return { ok: true, text };
     } catch (error) {
       return {
@@ -310,7 +365,11 @@ export class TabManager {
         },
       };
     } finally {
-      if (isTemp && typeof createdTabId === 'number') {
+      if (
+        isTemp &&
+        promptSucceeded &&
+        typeof createdTabId === 'number'
+      ) {
         try {
           await this.tabs.remove(createdTabId);
         } catch {
